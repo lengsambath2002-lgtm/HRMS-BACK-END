@@ -1,0 +1,105 @@
+package com.kosign.bizweb_lms.controller.platform;
+
+import com.kosign.bizweb_lms.response.ApiResponse;
+import com.kosign.bizweb_lms.service.auth.CompanyService;
+import com.kosign.bizweb_lms.service.auth.LocalAuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Company sign-up (public), the signed-in user's company, and organization management for
+ * platform admins.
+ */
+@RestController
+@RequiredArgsConstructor
+@Tag(name = "Company / Organization management")
+public class CompanyController {
+
+    private final CompanyService companyService;
+    private final LocalAuthService authService;
+
+    // ------------------------------------------------------------ public sign-up
+
+    @PostMapping("/v1/company/send-code")
+    @Operation(summary = "Company sign-up step 1: email a verification code to the admin")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> sendCode(@RequestBody Map<String, String> body) {
+        return ok("Verification code sent.", companyService.sendSignupCode(body.get("eml"), body.get("flnm")));
+    }
+
+    @PostMapping("/v1/company/register")
+    @Operation(summary = "Company sign-up step 2: create the company and its HR admin (pending approval)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> register(@RequestBody Map<String, String> body) {
+        return ok("Company registered. It is waiting for approval.", companyService.registerCompany(body));
+    }
+
+    @GetMapping("/v1/company/code/{code}")
+    @Operation(summary = "Employee sign-up: company name and departments for a company code")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> byCode(@PathVariable String code) {
+        return ok("OK", authService.companyByCode(code));
+    }
+
+    // ------------------------------------------------------------ own company
+
+    @GetMapping("/v1/company/me")
+    @Operation(summary = "The signed-in user's company, including the code to share with employees")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> myCompany() {
+        return ok("OK", companyService.myCompany());
+    }
+
+    // ------------------------------------------------- platform: organizations
+
+    @GetMapping("/platform/companies")
+    @Operation(summary = "List companies (optional status: PENDING, ACTIVE, SUSPENDED, REJECTED)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> list(@RequestParam(required = false) String status) {
+        return ok("OK", companyService.listCompanies(status));
+    }
+
+    @GetMapping("/platform/companies/stats")
+    @Operation(summary = "Company counts by status")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> stats() {
+        return ok("OK", companyService.companyStats());
+    }
+
+    @GetMapping("/platform/companies/{id}")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> detail(@PathVariable String id) {
+        return ok("OK", companyService.companyDetail(id));
+    }
+
+    @PutMapping("/platform/companies/{id}")
+    @Operation(summary = "Edit company name, code or contact details")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> update(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return ok("Company updated.", companyService.updateCompany(id, body));
+    }
+
+    @PostMapping("/platform/companies/{id}/approve")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> approve(@PathVariable String id) {
+        return ok("Company approved.", companyService.approveCompany(id));
+    }
+
+    @PostMapping("/platform/companies/{id}/reject")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reject(@PathVariable String id, @RequestBody(required = false) Map<String, String> body) {
+        return ok("Company rejected.", companyService.rejectCompany(id, body == null ? null : body.get("reason")));
+    }
+
+    @PostMapping("/platform/companies/{id}/suspend")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> suspend(@PathVariable String id, @RequestBody(required = false) Map<String, String> body) {
+        return ok("Company suspended.", companyService.suspendCompany(id, body == null ? null : body.get("reason")));
+    }
+
+    @PostMapping("/platform/companies/{id}/reactivate")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reactivate(@PathVariable String id) {
+        return ok("Company reactivated.", companyService.reactivateCompany(id));
+    }
+
+    private static <T> ResponseEntity<ApiResponse<T>> ok(String message, T payload) {
+        return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), message, payload, LocalDateTime.now()));
+    }
+}

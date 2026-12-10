@@ -1,0 +1,15 @@
+# Local machine settings (read automatically when the backend runs from HRMS_BACKEND).
+# Keep this file private; do not commit or deploy it.
+
+# PostgreSQL 17 on this machine
+spring.datasource.url=jdbc:postgresql://localhost:5432/hr
+spring.datasource.username=CHANGE_ME
+spring.datasource.password=CHANGE_ME
+
+# Optional, first run only: every HR admin without a password can sign in with this
+# temporary password and must change it. Must have upper, lower, number and one of !@#$%^&*
+# Clear it again after the first sign-in.
+app.auth.bootstrap-admin-password=CHANGE_ME
+
+# This machine: hradmin manages all companies
+app.platform.admin-ids=CHANGE_ME

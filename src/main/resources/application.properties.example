@@ -1,0 +1,59 @@
+spring.application.name=bizweb-lms
+spring.main.allow-circular-references=true
+server.address=0.0.0.0
+server.port=8088
+# Database: set DB_URL / DB_USERNAME / DB_PASSWORD (or config/application.properties on a dev machine).
+# The backend will not start without a configured database (no built-in fallback).
+spring.datasource.url=jdbc:postgresql://localhost:5432/hr
+spring.datasource.username=CHANGE_ME
+spring.datasource.password=CHANGE_ME
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+server.forward-headers-strategy=native
+spring.task.scheduling.pool.size=5
+API_URL2=CHANGE_ME
+# Local authentication (replaces the BizWeb auth / sync APIs)
+app.auth.default-org-id=CHANGE_ME
+app.auth.max-failed-attempts=5
+app.auth.otp-ttl-minutes=5
+app.auth.otp-max-attempts=5
+app.auth.otp-resend-seconds=30
+app.auth.password-change-window-minutes=15
+# One-time setup: HR admins without a password can sign in with this and must change it. Leave empty after setup.
+app.auth.bootstrap-admin-password=CHANGE_ME
+# Login IDs (comma-separated) that manage all companies: approve sign-ups, edit, suspend.
+app.platform.admin-ids=CHANGE_ME
+# Work schedule given to new companies' admins and to employees HR adds (seting_hours id).
+app.default-work-hour-id=CHANGE_ME
+jwt.secret=CHANGE_ME
+jwt.refresh-token= CHANGE_ME
+spring.mail.host=smtp.example.com
+spring.mail.port=587
+spring.mail.username=CHANGE_ME
+spring.mail.password=CHANGE_ME
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
+calendarific.api.key=CHANGE_ME
+calendarific.api.url=https://calendarific.com/api/v2/holidays
+#00CH
+SCAN_KEY=CHANGE_ME
+# API prefix; attachment URLs use baseUrl + this path + /files/{filename}
+ server.servlet.context-path=/api
+
+# Web Push VAPID Keys
+web.push.vapid.public.key=CHANGE_ME
+web.push.vapid.private.key=CHANGE_ME
+web.push.vapid.subject=CHANGE_ME
+
+# File Upload Limits
+spring.servlet.multipart.max-file-size      = -1
+spring.servlet.multipart.max-request-size   = -1
+spring.http.multipart.enabled               = true
+
+# Default work hour (HourSet id) for new users when work time is flexible. Create an HourSet in seting_hours (e.g. flexible window) and set its id here.
+app.default-work-hour-id=CHANGE_ME
+# Firebase (push notifications): project hrms-6b075
+firebase.project-id=CHANGE_ME
+# Service account key: Firebase console > Project settings > Service accounts > Generate new private key
+firebase.service-account=classpath:your-firebase-adminsdk.json

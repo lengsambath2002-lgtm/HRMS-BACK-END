@@ -1,0 +1,150 @@
+package com.kosign.bizweb_lms.tenant;
+
+import com.kosign.bizweb_lms.model.CompanyLeaveType;
+import com.kosign.bizweb_lms.model.HourSet;
+import com.kosign.bizweb_lms.model.LeaveType;
+import com.kosign.bizweb_lms.model.WorkHourSet;
+import com.kosign.bizweb_lms.model.status.WorkType;
+import com.kosign.bizweb_lms.repository.CompanyLeaveTypeRepository;
+import com.kosign.bizweb_lms.repository.HourSetRepository;
+import com.kosign.bizweb_lms.repository.LeaveTypeRepository;
+import com.kosign.bizweb_lms.repository.WorkHourSetRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Per-company settings that other services read for a given company (by organization id):
+ * which leave types the company offers with how many days, and the company's default work hours.
+ * It takes the company as a parameter, so it also works outside a signed-in request.
+ */
+@Service
+@RequiredArgsConstructor
+public class CompanySettings {
+
+    public static final String DEFAULT_START = "08:00";
+    public static final String DEFAULT_END = "17:00";
+
+    private final LeaveTypeRepository leaveTypeRepository;
+    private final CompanyLeaveTypeRepository companyLeaveTypeRepository;
+    private final HourSetRepository hourSetRepository;
+    private final WorkHourSetRepository workHourSetRepository;
+
+    /** The company id of a user, or null when the user has no company. */
+    public static String orgOf(com.kosign.bizweb_lms.model.User user) {
+        return user == null || user.getOrganization() == null ? null : user.getOrganization().getId();
+    }
+
+    /** The leave types a company offers (all types unless the company turned some off). */
+    @Transactional(readOnly = true)
+    public List<LeaveType> leaveTypesFor(String orgId) {
+        Map<String, CompanyLeaveType> own = ownLeaveSettings(orgId);
+        return leaveTypeRepository.findAll().stream()
+                .filter(t -> !own.containsKey(t.getId()) || own.get(t.getId()).isEnabled())
+                .sorted(Comparator.comparing(LeaveType::getId))
+                .toList();
+    }
+
+    /** Days a year a new employee of the company gets for this leave type. */
+    @Transactional(readOnly = true)
+    public double defaultDays(String orgId, LeaveType type) {
+        return companyLeaveTypeRepository.findByOrgIdAndLeaveTypeId(orgId, type.getId())
+                .map(CompanyLeaveType::getDefaultBalanceDay)
+                .orElse(type.getDefaultBalanceDay() == null ? 0.0 : type.getDefaultBalanceDay());
+    }
+
+    /** Copies of the company's leave types showing the company's own days; safe to return (never saved). */
+    @Transactional(readOnly = true)
+    public List<LeaveType> leaveTypesWithCompanyDays(String orgId) {
+        Map<String, CompanyLeaveType> own = ownLeaveSettings(orgId);
+        return leaveTypesFor(orgId).stream()
+                .map(t -> new LeaveType(t.getId(), t.getName(),
+                        own.containsKey(t.getId()) ? own.get(t.getId()).getDefaultBalanceDay() : t.getDefaultBalanceDay(),
+                        t.getDescription()))
+                .toList();
+    }
+
+    /** Every leave type with the company's setting (for the settings screen). */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> leaveSettings(String orgId) {
+        Map<String, CompanyLeaveType> own = ownLeaveSettings(orgId);
+        return leaveTypeRepository.findAll().stream()
+                .sorted(Comparator.comparing(LeaveType::getId))
+                .map(t -> {
+                    CompanyLeaveType c = own.get(t.getId());
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", t.getId());
+                    row.put("name", t.getName());
+                    row.put("description", t.getDescription());
+                    row.put("standardDays", t.getDefaultBalanceDay());
+                    row.put("defaultBalanceDay", c != null ? c.getDefaultBalanceDay() : t.getDefaultBalanceDay());
+                    row.put("enabled", c == null || c.isEnabled());
+                    return row;
+                })
+                .toList();
+    }
+
+    @Transactional
+    public void saveLeaveSetting(String orgId, String leaveTypeId, Double days, Boolean enabled) {
+        LeaveType type = leaveTypeRepository.findById(leaveTypeId)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown leave type: " + leaveTypeId));
+        if (days != null && (days < 0 || days > 366)) {
+            throw new IllegalArgumentException("Days must be between 0 and 366.");
+        }
+        CompanyLeaveType row = companyLeaveTypeRepository.findByOrgIdAndLeaveTypeId(orgId, leaveTypeId)
+                .orElseGet(() -> {
+                    CompanyLeaveType c = new CompanyLeaveType();
+                    c.setOrgId(orgId);
+                    c.setLeaveTypeId(leaveTypeId);
+                    c.setDefaultBalanceDay(type.getDefaultBalanceDay() == null ? 0.0 : type.getDefaultBalanceDay());
+                    return c;
+                });
+        if (days != null) row.setDefaultBalanceDay(days);
+        if (enabled != null) row.setEnabled(enabled);
+        companyLeaveTypeRepository.save(row);
+    }
+
+    /**
+     * The company's default work hours (its first hour set). A company without any gets
+     * a full-time 08:00-17:00 schedule created.
+     */
+    @Transactional
+    public HourSet defaultHourSet(String orgId) {
+        if (orgId == null) throw new IllegalArgumentException("The employee has no company.");
+        List<HourSet> own = hourSetRepository.findByOrgIdOrderByIdAsc(orgId);
+        if (!own.isEmpty()) return own.get(0);
+        return createDefaultSchedule(orgId);
+    }
+
+    /** The company's hour set with this id, or null. */
+    @Transactional(readOnly = true)
+    public HourSet ownHourSet(String orgId, Long hourSetId) {
+        return hourSetId == null ? null : hourSetRepository.findByIdAndOrgId(hourSetId, orgId).orElse(null);
+    }
+
+    @Transactional
+    public HourSet createDefaultSchedule(String orgId) {
+        WorkHourSet schedule = workHourSetRepository.findByOrgIdAndWorkType(orgId, WorkType.FULL_TIME)
+                .orElseGet(() -> {
+                    WorkHourSet w = new WorkHourSet();
+                    w.setWorkType(WorkType.FULL_TIME);
+                    w.setOrgId(orgId);
+                    return workHourSetRepository.save(w);
+                });
+        HourSet hours = new HourSet();
+        hours.setStartWorkTime(DEFAULT_START);
+        hours.setEndWorkTime(DEFAULT_END);
+        hours.setOrgId(orgId);
+        hours.setWorkHourSet(schedule);
+        return hourSetRepository.save(hours);
+    }
+
+    private Map<String, CompanyLeaveType> ownLeaveSettings(String orgId) {
+        return companyLeaveTypeRepository.findByOrgId(orgId).stream()
+                .collect(Collectors.toMap(CompanyLeaveType::getLeaveTypeId, Function.identity(), (a, b) -> a));
+    }
+}

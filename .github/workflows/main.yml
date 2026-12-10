@@ -1,0 +1,298 @@
+name: HRMS CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - develop
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+      - 'docs/**'
+
+env:
+  JAVA_VERSION: '21'
+  TOMCAT_WEBAPPS: "/opt/tomcat/webapps"
+  APP_NAME: "wehr"
+  BACKUP_DIR: "/home/kosign/backups/tomcat"
+  MAX_BACKUPS: 5  # Number of backups to keep
+  SERVER_HOST: "192.168.178.128"
+  TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_TO }}
+jobs:
+  build-and-deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Send deployment start notification
+        run: |
+          # Get branch, commit and author info
+          BRANCH=${GITHUB_REF#refs/heads/}
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          COMMIT_AUTHOR=$(git log -1 --pretty=%an)
+          BUILD_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          
+          # Set your local timezone (change Asia/Phnom_Penh to your actual timezone)
+          export TZ="Asia/Phnom_Penh"
+          
+          # Prepare the message with proper formatting
+          # Note: %0A is URL encoding for newline
+          MESSAGE="🚀 *HRMS DEPLOYMENT STARTED*%0A%0A"
+          MESSAGE+="*Branch:* \`${BRANCH}\`%0A"
+          MESSAGE+="*Commit:* \`${COMMIT_MSG}\`%0A"
+          MESSAGE+="*Author:* ${COMMIT_AUTHOR}%0A"
+          MESSAGE+="*Build:* [View Details](${BUILD_URL})%0A"
+          MESSAGE+="*Started at:* $(date '+%Y-%m-%d %H:%M:%S')%0A%0A"
+          MESSAGE+="_Deployment in progress..._"
+          
+          # Send message to Telegram group
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+               -d "chat_id=${TELEGRAM_CHAT_ID}" \
+               -d "text=${MESSAGE}" \
+               -d "parse_mode=Markdown" \
+               -d "disable_web_page_preview=true"
+
+      - name: Set up environment
+        run: |
+          echo "JAVA_HOME=/usr/lib/jvm/java-${{ env.JAVA_VERSION }}-openjdk-amd64" >> $GITHUB_ENV
+          echo "TIMESTAMP=$(date +%Y%m%d_%H%M%S)" >> $GITHUB_ENV
+          echo "PATH=$JAVA_HOME/bin:$PATH" >> $GITHUB_ENV
+
+      - name: Determine environment
+        id: env
+        run: |
+          echo "DEPLOY_ENV=development" >> $GITHUB_ENV
+
+      - name: Build application
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build -x test
+
+      - name: Find WAR file
+        id: find-war
+        run: |
+          WAR_FILE=$(find $GITHUB_WORKSPACE/build/libs -name "*.war" | head -1)
+          if [ -z "$WAR_FILE" ]; then
+            echo "::error::No WAR file found in build/libs directory"
+            exit 1
+          fi
+          echo "war_file=$WAR_FILE" >> $GITHUB_OUTPUT
+          echo "Found WAR file: $WAR_FILE"
+          # Save the build version for later
+          VERSION=$(echo $WAR_FILE | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+' || echo "unknown")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Create backup directory
+        run: |
+          sudo mkdir -p $BACKUP_DIR
+          sudo chown $USER:$USER $BACKUP_DIR  # Adjust ownership if necessary
+          echo "Created backup directory at $BACKUP_DIR"
+
+      - name: Backup existing deployment
+        id: backup  # Correctly set the step ID
+        run: |
+          if [ -f "$TOMCAT_WEBAPPS/$APP_NAME.war" ]; then
+            BACKUP_FILE="$BACKUP_DIR/${APP_NAME}_backup_$TIMESTAMP.war"
+            sudo cp "$TOMCAT_WEBAPPS/$APP_NAME.war" "$BACKUP_FILE"
+            echo "backup_file=$BACKUP_FILE" >> $GITHUB_OUTPUT
+            echo "has_backup=true" >> $GITHUB_OUTPUT
+            echo "Backed up current WAR to $BACKUP_FILE"
+          else
+            echo "has_backup=false" >> $GITHUB_OUTPUT
+            echo "No existing WAR file to backup"
+          fi
+
+      - name: Deploy to Tomcat
+        run: |
+          # Create deployment directory
+          sudo /bin/mkdir -p $TOMCAT_WEBAPPS
+          
+          # Stop application by removing the WAR and directory
+          sudo /bin/rm -f $TOMCAT_WEBAPPS/$APP_NAME.war
+          sudo /bin/rm -rf $TOMCAT_WEBAPPS/$APP_NAME
+          
+          # Copy new WAR file
+          sudo /bin/cp ${{ steps.find-war.outputs.war_file }} $TOMCAT_WEBAPPS/$APP_NAME.war
+          echo "WAR file deployed to $TOMCAT_WEBAPPS/$APP_NAME.war"
+
+      - name: Restart Tomcat service
+        run: |
+          sudo /usr/bin/systemctl restart tomcat
+
+      - name: Verify deployment
+        id: verify
+        run: |
+          echo "Waiting for deployment to initialize..."
+          MAX_RETRIES=10
+          RETRY_INTERVAL=5
+          
+          # First check if the WAR file is unpacked
+          for (( i=1; i<=$MAX_RETRIES; i++ )); do
+            if [ -d "$TOMCAT_WEBAPPS/$APP_NAME" ]; then
+              echo "✓ WAR file unpacked successfully"
+              break
+            else
+              echo "Waiting for WAR unpacking... (Attempt $i/$MAX_RETRIES)"
+              sleep $RETRY_INTERVAL
+            fi
+          done
+          
+          # If WAR wasn't unpacked by final retry, mark as failed
+          if [ "$i" -gt "$MAX_RETRIES" ]; then
+            echo "::warning::WAR file was not unpacked within expected time"
+            echo "success=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Wait for application initialization
+          echo "Waiting for application to initialize..."
+          sleep 10
+          
+          # Check the health endpoint
+          HEALTH_URL="http://$SERVER_HOST:8080/$APP_NAME/actuator/health"
+          echo "Checking health endpoint at $HEALTH_URL"
+          
+          for (( i=1; i<=6; i++ )); do
+            HEALTH_STATUS=$(curl -s -o health_response.txt -w "%{http_code}" "$HEALTH_URL" || echo "000")
+          
+            if [ "$HEALTH_STATUS" == "200" ]; then
+              # Parse the response to see if status is UP
+              APP_STATUS=$(grep -o '"status":"[^"]*"' health_response.txt | cut -d'"' -f4)
+          
+              if [ "$APP_STATUS" == "UP" ]; then
+                echo "✅ Application health check successful - Status: UP"
+                echo "success=true" >> $GITHUB_OUTPUT
+                rm health_response.txt
+                exit 0
+              else
+                echo "⚠️ Application responded but status is not UP: $APP_STATUS"
+              fi
+            else
+              echo "Health check returned HTTP $HEALTH_STATUS (Attempt $i/6), retrying in 10 seconds..."
+              sleep 10
+            fi
+          done
+          
+          # If we reach here, the health check failed
+          if [ -f health_response.txt ]; then
+            echo "Last health check response:"
+            cat health_response.txt
+            rm health_response.txt
+          fi
+          
+          echo "::warning::Health check failed after multiple attempts"
+          echo "success=false" >> $GITHUB_OUTPUT
+
+      - name: Send success notification
+        if: success() && steps.verify.outputs.success == 'true'
+        run: |
+          # Get deployment information
+            # Set your local timezone (change Asia/Phnom_Penh to your actual timezone)
+            export TZ="Asia/Phnom_Penh"
+          
+            BRANCH=${GITHUB_REF#refs/heads/}
+            VERSION="${{ steps.find-war.outputs.version }}"
+            DEPLOY_TIME=$(date '+%Y-%m-%d %H:%M:%S')
+            APP_URL="http://${SERVER_HOST}:8080/${APP_NAME}/swagger-ui/index.html#"
+            BUILD_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          
+            # Create success message
+            MESSAGE="✅ *HRMS DEPLOYMENT SUCCESSFUL*%0A%0A"
+            MESSAGE+="*Branch:* \`${BRANCH}\`%0A"
+            MESSAGE+="*Version:* \`${VERSION}\`%0A"
+            MESSAGE+="*Environment:* \`${BRANCH}\`%0A"
+            MESSAGE+="*Deployed at:* ${DEPLOY_TIME}%0A"
+            MESSAGE+="*Application URL:* [Open App](${APP_URL})%0A"
+            MESSAGE+="*Build Details:* [View Log](${BUILD_URL})%0A%0A"
+            MESSAGE+="✨ _Deployment completed successfully!_"
+          
+            # Send notification to Telegram group
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+              -d "chat_id=${TELEGRAM_CHAT_ID}" \
+              -d "text=${MESSAGE}" \
+              -d "parse_mode=Markdown" \
+              -d "disable_web_page_preview=true"
+
+      - name: Rollback on failure
+        if: (failure() || steps.verify.outputs.success == 'false') && steps.backup.outputs.has_backup == 'true'
+        run: |
+          echo "Deployment failed. Attempting rollback..."
+          # Set your local timezone (change Asia/Phnom_Penh to your actual timezone)
+          export TZ="Asia/Phnom_Penh"
+          
+          # Get branch name for notification
+          BRANCH=${GITHUB_REF#refs/heads/}
+          
+          # Check if we have a backup to roll back to
+          BACKUP_FILE="${{ steps.backup.outputs.backup_file }}"
+          
+          if [ -f "$BACKUP_FILE" ]; then
+            # Perform rollback
+            sudo /bin/rm -f $TOMCAT_WEBAPPS/$APP_NAME.war
+            sudo /bin/rm -rf $TOMCAT_WEBAPPS/$APP_NAME
+            sudo /bin/cp "$BACKUP_FILE" "$TOMCAT_WEBAPPS/$APP_NAME.war"
+            sudo /usr/bin/systemctl restart tomcat
+          
+            echo "Rolled back to previous version"
+          
+            # Send rollback notification
+#            ROLLBACK_MSG="🔄 *AUTOMATIC ROLLBACK PERFORMED*%0A%0A"
+#            ROLLBACK_MSG+="*Branch:* \`${BRANCH}\`%0A"
+#            ROLLBACK_MSG+="*Rollback time:* $(date '+%Y-%m-%d %H:%M:%S')%0A"
+#            ROLLBACK_MSG+="*Info:* Deployment failed, rolled back to previous version%0A"
+          
+#            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+#                 -d "chat_id=${TELEGRAM_CHAT_ID}" \
+#                 -d "text=${ROLLBACK_MSG}" \
+#                 -d "parse_mode=Markdown"
+          else
+            echo "Backup file not found or not accessible"
+          fi
+
+      - name: Failure without rollback notification
+        if: (failure() || steps.verify.outputs.success == 'false') && steps.backup.outputs.has_backup != 'true'
+        run: |
+          # Send failure notification without rollback
+          # Set your local timezone (change Asia/Phnom_Penh to your actual timezone)
+          export TZ="Asia/Phnom_Penh"
+          
+          # Get branch name for notification
+          BRANCH=${GITHUB_REF#refs/heads/}
+          
+          FAILURE_MSG="❌ *DEPLOYMENT FAILED - NO BACKUP AVAILABLE*%0A%0A"
+          FAILURE_MSG+="*Branch:* \`${BRANCH}\`%0A"
+          FAILURE_MSG+="*Time:* $(date '+%Y-%m-%d %H:%M:%S')%0A"
+          FAILURE_MSG+="*Info:* No previous backup found for rollback%0A"
+          
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+               -d "chat_id=${TELEGRAM_CHAT_ID}" \
+               -d "text=${FAILURE_MSG}" \
+               -d "parse_mode=Markdown"
+
+  cleanup:
+    runs-on: self-hosted
+    needs: build-and-deploy
+    if: always()
+
+    steps:
+      - name: Cleanup old backups
+        run: |
+          # Always run cleanup regardless of deployment success or failure
+          echo "Cleaning up old backups..."
+          
+          # Count existing backups
+          BACKUP_COUNT=$(ls -1 $BACKUP_DIR/${APP_NAME}_backup_*.war 2>/dev/null | wc -l)
+          
+          if [ "$BACKUP_COUNT" -gt "$MAX_BACKUPS" ]; then
+            # Calculate how many to remove
+            REMOVE_COUNT=$((BACKUP_COUNT - MAX_BACKUPS))
+          
+            # Find the oldest backups and remove them with sudo
+            ls -1t $BACKUP_DIR/${APP_NAME}_backup_*.war | tail -n $REMOVE_COUNT | xargs sudo rm -f
+          
+            echo "Removed $REMOVE_COUNT old backup(s), keeping the $MAX_BACKUPS most recent"
+          else
+            echo "Found $BACKUP_COUNT backup(s), no cleanup needed (keeping max $MAX_BACKUPS)"
+          fi

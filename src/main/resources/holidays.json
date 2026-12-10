@@ -1,0 +1,163 @@
+[
+  {
+    "id": "665d3c36b736fc948d35dc25",
+    "name": "New Year's Day",
+    "day": "Monday",
+    "date": "20240101",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc26",
+    "name": "Victory over Genocide Day",
+    "day": "Sunday",
+    "date": "20240107",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc27",
+    "name": "International Women's Day",
+    "day": "Friday",
+    "date": "20240308",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc28",
+    "name": "Khmer New Year",
+    "day": "Saturday",
+    "date": "20240413",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc29",
+    "name": "Khmer New Year Holiday",
+    "day": "Sunday",
+    "date": "20240414",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2a",
+    "name": "Khmer New Year Holiday",
+    "day": "Monday",
+    "date": "20240415",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2b",
+    "name": "Khmer New Year Holiday",
+    "day": "Tuesday",
+    "date": "20240416",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2c",
+    "name": "International Labour Day",
+    "day": "Wednesday",
+    "date": "20240501",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2d",
+    "name": "King's Birthday",
+    "day": "Tuesday",
+    "date": "20240514",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2e",
+    "name": "Visak Bochea Day",
+    "day": "Wednesday",
+    "date": "20240522",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc2f",
+    "name": "Royal Plowing Ceremony",
+    "day": "Sunday",
+    "date": "20240526",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc30",
+    "name": "King's Mothers' Birthday",
+    "day": "Tuesday",
+    "date": "20240618",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc31",
+    "name": "Constitutional Day",
+    "day": "Tuesday",
+    "date": "20240924",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc32",
+    "name": "Ancestors' Day",
+    "day": "Tuesday",
+    "date": "20241001",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc33",
+    "name": "Ancestors' Day Holiday",
+    "day": "Wednesday",
+    "date": "20241002",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc34",
+    "name": "Ancestors' Day Holiday",
+    "day": "Thursday",
+    "date": "20241003",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc35",
+    "name": "Commemoration Day of King's Father",
+    "day": "Tuesday",
+    "date": "20241015",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc36",
+    "name": "King's Coronation Day",
+    "day": "Tuesday",
+    "date": "20241029",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc37",
+    "name": "Independence Day",
+    "day": "Saturday",
+    "date": "20241109",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc38",
+    "name": "Water Festival Ceremony",
+    "day": "Thursday",
+    "date": "20241114",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc39",
+    "name": "Water Festival Ceremony Holiday",
+    "day": "Friday",
+    "date": "20241115",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc3a",
+    "name": "Water Festival Ceremony Holiday",
+    "day": "Saturday",
+    "date": "20241116",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  },
+  {
+    "id": "665d3c37b736fc948d35dc3b",
+    "name": "Peace Day",
+    "day": "Sunday",
+    "date": "20241229",
+    "countryId": "665d3ba213dca1aa7a5da27f"
+  }
+]

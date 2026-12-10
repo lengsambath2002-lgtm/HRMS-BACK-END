@@ -1,0 +1,59 @@
+package com.kosign.bizweb_lms.dto;
+
+import com.kosign.bizweb_lms.model.status.JobType;
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Response DTO for overtime balance.
+ * Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests,
+ * not stored in the overtime_balance table.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Schema(description = "Overtime balance response")
+public class OvertimeBalanceResponseDto {
+    @Schema(description = "Balance record ID (null if no balance record exists)", example = "257")
+    private Long id;
+    
+    @Schema(description = "User ID", example = "156")
+    private Long userId;
+    
+    @Schema(description = "User's bizplay ID", example = "sambath")
+    private String bizplayId;
+    
+    @Schema(description = "Job type (SW or NON_SW)", example = "NON_SW")
+    private JobType jobType;
+    
+    @Schema(description = "Year", example = "2026")
+    private Integer year;
+    
+    @Schema(description = "Month (1-12)", example = "1")
+    private Integer month;
+    
+    @Schema(description = "Total overtime hours used in this month (calculated from approved overtime requests). For 'X hours Y minutes' display use hoursUsedFormatted.", example = "5.0")
+    private Double hoursUsed;
+    
+    @Schema(description = "Formatted hours used (hours and minutes), e.g. \"5 hours 0 minutes\", \"0 hours 40 minutes\"", example = "5 hours 0 minutes")
+    private String hoursUsedFormatted;
+    
+    @Schema(description = "Number of approved overtime sessions in this month (calculated from approved overtime requests)", example = "2")
+    private Integer sessionCount;
+    
+    @Schema(description = "Monthly limit in hours (stored in overtime_balance table)", example = "12")
+    private Double monthlyLimitHours;
+    
+    @Schema(description = "Formatted monthly limit (hours and minutes), e.g. \"12 hours 0 minutes\"", example = "12 hours 0 minutes")
+    private String monthlyLimitHoursFormatted;
+    
+    @Schema(description = "Remaining overtime hours available for this month (monthlyLimitHours - hoursUsed). For 'X hours Y minutes' display use remainingHoursFormatted.", example = "7.0")
+    private Double remainingHours;
+    
+    @Schema(description = "Formatted remaining hours (hours and minutes), e.g. \"7 hours 0 minutes\"", example = "7 hours 0 minutes")
+    private String remainingHoursFormatted;
+}

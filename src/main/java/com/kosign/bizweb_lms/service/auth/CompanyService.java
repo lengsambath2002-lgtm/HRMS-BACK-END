@@ -1,0 +1,465 @@
+package com.kosign.bizweb_lms.service.auth;
+
+import com.kosign.bizweb_lms.tenant.CompanySettings;
+
+import com.kosign.bizweb_lms.exception.AuthException;
+import com.kosign.bizweb_lms.model.*;
+import com.kosign.bizweb_lms.model.auth.AuthAccount;
+import com.kosign.bizweb_lms.model.status.JobType;
+import com.kosign.bizweb_lms.model.status.MultiDevice;
+import com.kosign.bizweb_lms.model.status.Role;
+import com.kosign.bizweb_lms.repository.*;
+import com.kosign.bizweb_lms.utils.DateUtils;
+import com.kosign.bizweb_lms.utils.EmailService;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.regex.Pattern;
+
+import static com.kosign.bizweb_lms.service.auth.LocalAuthService.isBlank;
+import static com.kosign.bizweb_lms.service.auth.LocalAuthService.nvl;
+import static com.kosign.bizweb_lms.service.auth.LocalAuthService.trim;
+
+/**
+ * Company self-registration and platform approval.
+ * <ol>
+ *   <li>The company's first HR admin confirms their email with a code and registers the company
+ *       (company + "General" department + HR admin login are created, status PENDING).</li>
+ *   <li>A platform admin approves (ACTIVE) or rejects it. Until then nobody in it can sign in.</li>
+ *   <li>Once active, HR shares the company code; employees use it on the employee sign-up page.</li>
+ * </ol>
+ */
+@Service
+@RequiredArgsConstructor
+public class CompanyService {
+
+    private static final Logger log = LoggerFactory.getLogger(CompanyService.class);
+    static final String SIGNUP_SCOPE = "COMPANY_SIGNUP";
+    private static final String PURPOSE_COMPANY_SIGNUP = "COMPANY_SIGNUP";
+    private static final Pattern USER_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._@-]{3,100}$");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    private final LocalAuthService authService;
+    private final OrganizationRepository organizationRepository;
+    private final DepartmentRepository departmentRepository;
+    private final UserRepository userRepository;
+    private final AuthAccountRepository accountRepository;
+    private final LeaveTypeRepository leaveTypeRepository;
+    private final LeaveBalanceRepository leaveBalanceRepository;
+    private final HourSetRepository hourSetRepository;
+    private final CompanySettings companySettings;
+    private final BCryptPasswordEncoder passwordEncoder;
+    private final EmailService emailService;
+    private final com.kosign.bizweb_lms.service.role.RoleService roleService;
+    private final CompanyRoleRepository roleRepository;
+    private final SecureRandom random = new SecureRandom();
+
+    @Value("${app.default-work-hour-id:3}")
+    private Long defaultWorkHourId;
+
+    // ------------------------------------------------------------ registration
+
+    /** Step 1: email a code to the person registering the company. */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> sendSignupCode(String email, String name) {
+        String e = normalizeEmail(email);
+        authService.issueCode(e, SIGNUP_SCOPE, PURPOSE_COMPANY_SIGNUP, e, nvl(trim(name), e));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("eml", LocalAuthService.maskEmail(e));
+        return m;
+    }
+
+    /** Step 2: create the company (PENDING), its first department and its HR admin. */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> registerCompany(Map<String, String> body) {
+        String companyName = required(body.get("companyName"), "Company name");
+        String companyPhone = trim(body.get("companyPhone"));
+        String companyAddress = trim(body.get("companyAddress"));
+        String adminId = required(body.get("userId"), "Admin ID");
+        String adminName = required(body.get("flnm"), "Admin full name");
+        String adminEmail = normalizeEmail(body.get("eml"));
+        String adminPhone = trim(body.get("clph_NO"));
+        String password = body.get("password");
+        String code = body.get("otpCode");
+
+        if (!USER_ID_PATTERN.matcher(adminId).matches()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "ID must be 3-100 characters: letters, numbers, . _ - @");
+        }
+        if (companyName.length() > 120) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Company name is too long.");
+        }
+        LocalAuthService.validatePasswordStrength(password);
+        authService.assertLoginIdAvailable(adminId, "");
+        // Check the code last so a typo elsewhere does not burn it.
+        authService.verifyCode(adminEmail, SIGNUP_SCOPE, code);
+
+        Organization company = new Organization();
+        company.setId(newOrganizationId());
+        company.setName(companyName);
+        company.setCode(newCompanyCode(companyName));
+        company.setStatus(Organization.STATUS_PENDING);
+        company.setContactEmail(adminEmail);
+        company.setContactPhone(isBlank(companyPhone) ? adminPhone : companyPhone);
+        company.setAddress(companyAddress);
+        company.setCreatedAt(LocalDateTime.now());
+        organizationRepository.save(company);
+
+        Department general = new Department();
+        general.setName("General");
+        general.setDepartmentCode("GENERAL");
+        general.setOrganization(company);
+        departmentRepository.save(general);
+
+        User admin = new User();
+        admin.setBizplayId(adminId);
+        admin.setName(adminName);
+        admin.setFullName(adminName);
+        admin.setEmail(adminEmail);
+        admin.setPhone(adminPhone);
+        admin.setPosition("HR Admin");
+        admin.setOrganization(company);
+        admin.setDepartment(general);
+        admin.setActiveStatus("Y");
+        admin.setAvailableChecking("N");
+        admin.setMultiDevices(MultiDevice.OFF);
+        admin.setJobType(JobType.NON_SW);
+        admin.setRoles(new HashSet<>(Set.of(Role.HR_ADMIN)));
+        // built-in roles plus the organization roles (Group Admin ... Team Leader)
+        roleService.ensureOrganizationRoles(company.getId());
+        admin.setDefault_work_hour(companySettings.defaultHourSet(company.getId()));
+        userRepository.save(admin);
+        roleService.assign(admin, roleRepository.findFirstByOrgIdAndBaseRoleAndSystemTrue(company.getId(), Role.HR_ADMIN)
+                .orElseThrow().getId());
+        userRepository.save(admin);
+        initializeLeaveBalances(admin);
+
+        AuthAccount account = new AuthAccount();
+        account.setUserId(adminId);
+        account.setOrgId(company.getId());
+        account.setFullName(adminName);
+        account.setEmail(adminEmail);
+        account.setPhone(adminPhone);
+        account.setPhoneCountryCode("+855");
+        account.setDeptCode(general.getDepartmentCode());
+        account.setDeptName(general.getName());
+        account.setPosition("HR Admin");
+        account.setPasswordHash(passwordEncoder.encode(password));
+        account.setEnabled(true);
+        account.setRequestStatus(AuthAccount.STATUS_APPROVED);
+        accountRepository.save(account);
+
+        notifyPlatformAdmins(company, adminName);
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("companyName", company.getName());
+        m.put("companyCode", company.getCode());
+        m.put("status", company.getStatus());
+        m.put("userId", adminId);
+        return m;
+    }
+
+    // --------------------------------------------------------------- platform
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listCompanies(String status) {
+        requirePlatformAdmin();
+        List<Organization> companies = isBlank(status)
+                ? organizationRepository.findAllByOrderByCreatedAtDesc()
+                : organizationRepository.findByStatusOrderByCreatedAtDesc(status.trim().toUpperCase());
+        return companies.stream().map(this::toCompanyView).toList();
+    }
+
+    @Transactional
+    public Map<String, Object> approveCompany(String orgId) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (!Organization.STATUS_PENDING.equals(company.getStatus()) && !Organization.STATUS_REJECTED.equals(company.getStatus())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only pending or rejected companies can be approved.");
+        }
+        company.setStatus(Organization.STATUS_ACTIVE);
+        company.setApprovedAt(LocalDateTime.now());
+        company.setRejectReason(null);
+        organizationRepository.save(company);
+        mailCompanyAdmins(company, "Your company is approved on WEHR",
+                "Good news: " + company.getName() + " has been approved.\n\n"
+                        + "You can now sign in to WEHR with your ID and password.\n"
+                        + "Share this company code with your employees so they can sign up: " + company.getCode() + "\n");
+        return toCompanyView(company);
+    }
+
+    @Transactional
+    public Map<String, Object> rejectCompany(String orgId, String reason) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (!Organization.STATUS_PENDING.equals(company.getStatus())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only pending companies can be rejected. Suspend an active company instead.");
+        }
+        company.setStatus(Organization.STATUS_REJECTED);
+        company.setRejectReason(trim(reason));
+        organizationRepository.save(company);
+        mailCompanyAdmins(company, "Your WEHR company registration",
+                "Your registration for " + company.getName() + " was not approved."
+                        + (isBlank(reason) ? "" : "\nReason: " + reason.trim()) + "\n");
+        return toCompanyView(company);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> companyDetail(String orgId) {
+        requirePlatformAdmin();
+        return toCompanyView(findCompany(orgId));
+    }
+
+    /** Platform admin edits a company's name, code or contact details. */
+    @Transactional
+    public Map<String, Object> updateCompany(String orgId, Map<String, Object> body) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        String name = text(body, "name");
+        if (name != null) {
+            if (name.isBlank()) throw new AuthException(HttpStatus.BAD_REQUEST, "Company name is required.");
+            if (name.length() > 120) throw new AuthException(HttpStatus.BAD_REQUEST, "Company name is too long.");
+            company.setName(name.trim());
+        }
+        String code = text(body, "code");
+        if (code != null && !code.trim().equalsIgnoreCase(nvl(company.getCode(), ""))) {
+            String c = code.trim().toUpperCase();
+            if (!c.matches("^[A-Z0-9-]{4,40}$")) {
+                throw new AuthException(HttpStatus.BAD_REQUEST, "Company code must be 4-40 letters, numbers or -.");
+            }
+            if (organizationRepository.existsByCodeIgnoreCase(c)) {
+                throw new AuthException(HttpStatus.CONFLICT, "This company code is already used.");
+            }
+            company.setCode(c);
+        }
+        if (body.containsKey("contactEmail")) {
+            String e = text(body, "contactEmail");
+            company.setContactEmail(isBlank(e) ? null : normalizeEmail(e));
+        }
+        if (body.containsKey("contactPhone")) company.setContactPhone(trim(text(body, "contactPhone")));
+        if (body.containsKey("address")) company.setAddress(trim(text(body, "address")));
+        organizationRepository.save(company);
+        return toCompanyView(company);
+    }
+
+    /** Blocks every sign-in and API call of the company until reactivated. */
+    @Transactional
+    public Map<String, Object> suspendCompany(String orgId, String reason) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (company.getId().equals(authService.hrOrgId())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "You cannot suspend your own company.");
+        }
+        if (!company.isActive()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only active companies can be suspended.");
+        }
+        company.setStatus(Organization.STATUS_SUSPENDED);
+        company.setRejectReason(trim(reason));
+        organizationRepository.save(company);
+        mailCompanyAdmins(company, "Your WEHR access is suspended",
+                "WEHR access for " + company.getName() + " has been suspended."
+                        + (isBlank(reason) ? "" : "\nReason: " + reason.trim()) + "\nContact support for help.\n");
+        return toCompanyView(company);
+    }
+
+    @Transactional
+    public Map<String, Object> reactivateCompany(String orgId) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (!Organization.STATUS_SUSPENDED.equals(company.getStatus())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only suspended companies can be reactivated.");
+        }
+        company.setStatus(Organization.STATUS_ACTIVE);
+        company.setRejectReason(null);
+        organizationRepository.save(company);
+        mailCompanyAdmins(company, "Your WEHR access is restored",
+                "WEHR access for " + company.getName() + " has been restored. You can sign in again.\n");
+        return toCompanyView(company);
+    }
+
+    /** Counts for the platform dashboard cards. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> companyStats() {
+        requirePlatformAdmin();
+        long active = 0, pending = 0, suspended = 0, rejected = 0;
+        for (Organization o : organizationRepository.findAll()) {
+            if (o.isActive()) active++;
+            else if (Organization.STATUS_PENDING.equals(o.getStatus())) pending++;
+            else if (Organization.STATUS_SUSPENDED.equals(o.getStatus())) suspended++;
+            else if (Organization.STATUS_REJECTED.equals(o.getStatus())) rejected++;
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("active", active);
+        m.put("pending", pending);
+        m.put("suspended", suspended);
+        m.put("rejected", rejected);
+        m.put("employees", userRepository.count());
+        return m;
+    }
+
+    private Organization findCompany(String orgId) {
+        return organizationRepository.findById(nvl(orgId, ""))
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Company not found."));
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        return v == null ? null : v.toString();
+    }
+
+    // ------------------------------------------------------------- HR's company
+
+    /** The signed-in user's company, including the code HR shares with employees. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> myCompany() {
+        String orgId = authService.hrOrgId();
+        Organization company = organizationRepository.findById(orgId)
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Company not found."));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", company.getId());
+        m.put("name", company.getName());
+        m.put("code", company.getCode());
+        m.put("status", company.isActive() ? Organization.STATUS_ACTIVE : company.getStatus());
+        return m;
+    }
+
+    /** Gives existing companies (created before company sign-up) a code and ACTIVE status. */
+    @Transactional
+    public int backfillExistingCompanies() {
+        int updated = 0;
+        for (Organization o : organizationRepository.findAll()) {
+            boolean changed = false;
+            if (o.getStatus() == null) {
+                o.setStatus(Organization.STATUS_ACTIVE);
+                changed = true;
+            }
+            if (isBlank(o.getCode())) {
+                o.setCode(newCompanyCode(nvl(o.getName(), o.getId())));
+                changed = true;
+            }
+            if (changed) {
+                organizationRepository.save(o);
+                updated++;
+            }
+        }
+        return updated;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void requirePlatformAdmin() {
+        if (authService.currentPrincipal().isEmpty()) {
+            throw new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first.");
+        }
+        if (!authService.isPlatformAdmin()) {
+            throw new AuthException(HttpStatus.FORBIDDEN, "Only platform admins can do this.");
+        }
+    }
+
+    private Map<String, Object> toCompanyView(Organization o) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", o.getId());
+        m.put("name", o.getName());
+        m.put("code", o.getCode());
+        m.put("status", o.isActive() ? Organization.STATUS_ACTIVE : o.getStatus());
+        m.put("contactEmail", o.getContactEmail());
+        m.put("contactPhone", o.getContactPhone());
+        m.put("address", o.getAddress());
+        m.put("reason", o.getRejectReason());
+        m.put("createdAt", o.getCreatedAt());
+        m.put("approvedAt", o.getApprovedAt());
+        m.put("employeeCount", userRepository.countByOrganization_Id(o.getId()));
+        accountRepository.findByOrgId(o.getId()).stream()
+                .filter(a -> userRepository.findByBizplayIdAndOrganization_Id(a.getUserId(), o.getId())
+                        .map(u -> u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN)).orElse(false))
+                .findFirst()
+                .ifPresent(a -> {
+                    m.put("adminId", a.getUserId());
+                    m.put("adminName", a.getFullName());
+                    m.put("adminEmail", a.getEmail());
+                });
+        return m;
+    }
+
+    private void notifyPlatformAdmins(Organization company, String adminName) {
+        for (AuthAccount pa : accountRepository.findByPlatformAdminTrue()) {
+            if (isBlank(pa.getEmail())) continue;
+            try {
+                emailService.sendEmail(pa.getEmail(), "New company registration: " + company.getName(),
+                        "A new company is waiting for approval on WEHR.\n\n"
+                                + "Company: " + company.getName() + "\n"
+                                + "Admin: " + adminName + " <" + company.getContactEmail() + ">\n\n"
+                                + "Review it in WEHR under Companies.\n");
+            } catch (Exception e) {
+                log.warn("Could not notify platform admin {} about company {}: {}", pa.getUserId(), company.getId(), e.getMessage());
+            }
+        }
+    }
+
+    private void mailCompanyAdmins(Organization company, String subject, String body) {
+        Set<String> sent = new HashSet<>();
+        if (!isBlank(company.getContactEmail())) sent.add(company.getContactEmail().toLowerCase());
+        for (String to : sent) {
+            try {
+                emailService.sendEmail(to, subject, body);
+            } catch (Exception e) {
+                log.warn("Could not email company {}: {}", company.getId(), e.getMessage());
+            }
+        }
+    }
+
+    private void initializeLeaveBalances(User user) {
+        int year = DateUtils.getCurrentYear();
+        for (LeaveType leaveType : companySettings.leaveTypesFor(CompanySettings.orgOf(user))) {
+            leaveBalanceRepository.save(LeaveBalance.builder()
+                    .user(user)
+                    .leaveType(leaveType)
+                    .year(year)
+                    .balanceDay(companySettings.defaultDays(CompanySettings.orgOf(user), leaveType))
+                    .build());
+        }
+    }
+
+    private String newOrganizationId() {
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        String id;
+        do {
+            StringBuilder sb = new StringBuilder("ORG_");
+            for (int i = 0; i < 8; i++) sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            id = sb.toString();
+        } while (organizationRepository.existsById(id));
+        return id;
+    }
+
+    /** e.g. "Kosign Co., Ltd." -> KOSIGN-4821 */
+    private String newCompanyCode(String name) {
+        String letters = name.toUpperCase().replaceAll("[^A-Z0-9]", "");
+        String prefix = letters.isEmpty() ? "CO" : letters.substring(0, Math.min(6, letters.length()));
+        String code;
+        do {
+            code = prefix + "-" + (1000 + random.nextInt(9000));
+        } while (organizationRepository.existsByCodeIgnoreCase(code));
+        return code;
+    }
+
+    private static String normalizeEmail(String email) {
+        String e = trim(email);
+        if (isBlank(e) || !EMAIL_PATTERN.matcher(e).matches()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "A valid email is required.");
+        }
+        return e.toLowerCase();
+    }
+
+    private static String required(String value, String label) {
+        if (isBlank(value)) throw new AuthException(HttpStatus.BAD_REQUEST, label + " is required.");
+        return value.trim();
+    }
+}
