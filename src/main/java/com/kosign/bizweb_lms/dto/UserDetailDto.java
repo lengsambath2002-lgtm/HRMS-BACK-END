@@ -16,7 +16,7 @@ public class UserDetailDto {
 //    private Date hiredDate;
     private Role roles;
     private String profilePhoto;
-    private String bizplayId;
+    private String loginId;
     private String organization;
 //    private String workHour;
     private HourSet defaultWorkHour;

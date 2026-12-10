@@ -23,7 +23,7 @@ public class LeaveTypeInitializer {
                         "Sick leave (Sick 3 days up with a certificate from the hospital)"),
                 new LeaveType("SPECIAL_LEAVE", "Special Leave", 7.0,
                         "Special leave: deduct from AL first (Married, wife gives birth, immediate family passed away)"),
-                new LeaveType("MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days"),
+                new LeaveType("MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days, given when needed (not a yearly balance)"),
                 new LeaveType("WORK_RELATED_LEAVE", "Work Related Leave",0.0, "")
         );
 

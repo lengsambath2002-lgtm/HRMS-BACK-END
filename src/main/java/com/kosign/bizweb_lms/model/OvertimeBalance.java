@@ -1,6 +1,5 @@
 package com.kosign.bizweb_lms.model;
 
-import com.kosign.bizweb_lms.model.status.JobType;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -23,12 +22,11 @@ public class OvertimeBalance {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(name = "bizplay_id", nullable = false, length = 100)
-    private String bizplayId;
+    @Column(name = "login_id", nullable = false, length = 100)
+    private String loginId;
 
-    @Enumerated(EnumType.STRING)
     @Column(name = "job_type", nullable = false, length = 20)
-    private JobType jobType;
+    private String jobType;
 
     @Column(name = "year", nullable = false)
     private Integer year;
@@ -36,9 +34,17 @@ public class OvertimeBalance {
     @Column(name = "month", nullable = false)
     private Integer month;
 
-    /** Monthly limit in hours (e.g. 12 for NON_SW, 40 for SW). */
+    /** Monthly limit in hours (starts from the job type limit; HR can change it). */
     @Column(name = "monthly_limit_hours", nullable = false)
     private Double monthlyLimitHours;
+
+    /** First day of the month's period HR generated (null = the 1st of the month). */
+    @Column(name = "valid_from")
+    private java.time.LocalDate validFrom;
+
+    /** Last day overtime can be requested against this record (null = the last day of the month). */
+    @Column(name = "valid_until")
+    private java.time.LocalDate validUntil;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;

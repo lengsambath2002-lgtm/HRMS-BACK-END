@@ -33,6 +33,7 @@ public class CompanySettings {
     private final CompanyLeaveTypeRepository companyLeaveTypeRepository;
     private final HourSetRepository hourSetRepository;
     private final WorkHourSetRepository workHourSetRepository;
+    private final com.kosign.bizweb_lms.repository.OrganizationRepository organizationRepository;
 
     /** The company id of a user, or null when the user has no company. */
     public static String orgOf(com.kosign.bizweb_lms.model.User user) {
@@ -44,8 +45,9 @@ public class CompanySettings {
     public List<LeaveType> leaveTypesFor(String orgId) {
         Map<String, CompanyLeaveType> own = ownLeaveSettings(orgId);
         return leaveTypeRepository.findAll().stream()
+                .filter(t -> visible(t, orgId))
                 .filter(t -> !own.containsKey(t.getId()) || own.get(t.getId()).isEnabled())
-                .sorted(Comparator.comparing(LeaveType::getId))
+                .sorted(Comparator.comparing((LeaveType t) -> t.getOrgId() != null).thenComparing(LeaveType::getName))
                 .toList();
     }
 
@@ -73,7 +75,8 @@ public class CompanySettings {
     public List<Map<String, Object>> leaveSettings(String orgId) {
         Map<String, CompanyLeaveType> own = ownLeaveSettings(orgId);
         return leaveTypeRepository.findAll().stream()
-                .sorted(Comparator.comparing(LeaveType::getId))
+                .filter(t -> visible(t, orgId))
+                .sorted(Comparator.comparing((LeaveType t) -> t.getOrgId() != null).thenComparing(LeaveType::getName))
                 .map(t -> {
                     CompanyLeaveType c = own.get(t.getId());
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -83,6 +86,7 @@ public class CompanySettings {
                     row.put("standardDays", t.getDefaultBalanceDay());
                     row.put("defaultBalanceDay", c != null ? c.getDefaultBalanceDay() : t.getDefaultBalanceDay());
                     row.put("enabled", c == null || c.isEnabled());
+                    row.put("custom", t.getOrgId() != null);
                     return row;
                 })
                 .toList();
@@ -91,6 +95,7 @@ public class CompanySettings {
     @Transactional
     public void saveLeaveSetting(String orgId, String leaveTypeId, Double days, Boolean enabled) {
         LeaveType type = leaveTypeRepository.findById(leaveTypeId)
+                .filter(t -> visible(t, orgId))
                 .orElseThrow(() -> new IllegalArgumentException("Unknown leave type: " + leaveTypeId));
         if (days != null && (days < 0 || days > 366)) {
             throw new IllegalArgumentException("Days must be between 0 and 366.");
@@ -109,12 +114,17 @@ public class CompanySettings {
     }
 
     /**
-     * The company's default work hours (its first hour set). A company without any gets
-     * a full-time 08:00-17:00 schedule created.
+     * The company's default work hours: the schedule chosen in company settings, else its first hour
+     * set. A company without any gets a full-time 08:00-17:00 schedule created.
      */
     @Transactional
     public HourSet defaultHourSet(String orgId) {
         if (orgId == null) throw new IllegalArgumentException("The employee has no company.");
+        HourSet chosen = organizationRepository.findById(orgId)
+                .map(com.kosign.bizweb_lms.model.Organization::getDefaultHourSetId)
+                .flatMap(id -> hourSetRepository.findByIdAndOrgId(id, orgId))
+                .orElse(null);
+        if (chosen != null) return chosen;
         List<HourSet> own = hourSetRepository.findByOrgIdOrderByIdAsc(orgId);
         if (!own.isEmpty()) return own.get(0);
         return createDefaultSchedule(orgId);
@@ -128,7 +138,7 @@ public class CompanySettings {
 
     @Transactional
     public HourSet createDefaultSchedule(String orgId) {
-        WorkHourSet schedule = workHourSetRepository.findByOrgIdAndWorkType(orgId, WorkType.FULL_TIME)
+        WorkHourSet schedule = workHourSetRepository.findFirstByOrgIdAndWorkTypeOrderByIdAsc(orgId, WorkType.FULL_TIME)
                 .orElseGet(() -> {
                     WorkHourSet w = new WorkHourSet();
                     w.setWorkType(WorkType.FULL_TIME);
@@ -141,6 +151,56 @@ public class CompanySettings {
         hours.setOrgId(orgId);
         hours.setWorkHourSet(schedule);
         return hourSetRepository.save(hours);
+    }
+
+    /** A company sees the standard types and the ones it added; never another company's. */
+    private static boolean visible(LeaveType t, String orgId) {
+        return t.getOrgId() == null || t.getOrgId().equals(orgId);
+    }
+
+    /** Add a leave type of the company's own (e.g. "Study leave"). */
+    @Transactional
+    public void createLeaveType(String orgId, String name, String description, Double days) {
+        name = name == null ? "" : name.trim();
+        if (name.isEmpty()) throw new IllegalArgumentException("Give the leave type a name.");
+        if (name.length() > 80) throw new IllegalArgumentException("The name is too long.");
+        if (days == null || days < 0 || days > 366) throw new IllegalArgumentException("Days must be between 0 and 366.");
+        String finalName = name;
+        if (leaveTypeRepository.findAll().stream().anyMatch(t -> visible(t, orgId) && t.getName().equalsIgnoreCase(finalName)))
+            throw new IllegalArgumentException("There is already a leave type called " + name + ".");
+        LeaveType t = new LeaveType("C_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(),
+                name, days, description == null ? "" : description.trim());
+        t.setOrgId(orgId);
+        leaveTypeRepository.save(t);
+    }
+
+    /** Rename / describe a type the company added. Standard types keep their names. */
+    @Transactional
+    public void updateLeaveTypeDetails(String orgId, String leaveTypeId, String name, String description) {
+        if (name == null && description == null) return;
+        LeaveType t = leaveTypeRepository.findById(leaveTypeId).filter(x -> visible(x, orgId))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown leave type: " + leaveTypeId));
+        if (t.getOrgId() == null) throw new IllegalArgumentException("Standard leave types cannot be renamed. Switch it off and add your own instead.");
+        if (name != null) {
+            String n = name.trim();
+            if (n.isEmpty() || n.length() > 80) throw new IllegalArgumentException("Give the leave type a name (up to 80 characters).");
+            if (leaveTypeRepository.findAll().stream().anyMatch(x -> visible(x, orgId) && !x.getId().equals(leaveTypeId) && x.getName().equalsIgnoreCase(n)))
+                throw new IllegalArgumentException("There is already a leave type called " + n + ".");
+            t.setName(n);
+        }
+        if (description != null) t.setDescription(description.trim());
+        leaveTypeRepository.save(t);
+    }
+
+    /** Delete a type the company added, as long as no balance or request uses it. */
+    @Transactional
+    public void deleteLeaveType(String orgId, String leaveTypeId, long uses) {
+        LeaveType t = leaveTypeRepository.findById(leaveTypeId).filter(x -> visible(x, orgId))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown leave type: " + leaveTypeId));
+        if (t.getOrgId() == null) throw new IllegalArgumentException("Standard leave types cannot be deleted. Switch it off instead.");
+        if (uses > 0) throw new IllegalArgumentException(t.getName() + " is used by " + uses + " balance or leave records. Switch it off instead.");
+        companyLeaveTypeRepository.findByOrgIdAndLeaveTypeId(orgId, leaveTypeId).ifPresent(companyLeaveTypeRepository::delete);
+        leaveTypeRepository.delete(t);
     }
 
     private Map<String, CompanyLeaveType> ownLeaveSettings(String orgId) {

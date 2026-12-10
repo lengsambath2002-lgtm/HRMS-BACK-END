@@ -33,6 +33,6 @@ public class OverTimeRequestDTO {
         // Getters and setters
 
     }
-    private List<String> approverBizplayId;
-    private String referrerBizplayIds;
+    private List<String> approverLoginId;
+    private String referrerLoginIds;
 }

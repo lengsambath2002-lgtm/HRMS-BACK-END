@@ -1,6 +1,7 @@
 package com.kosign.bizweb_lms.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.kosign.bizweb_lms.model.status.OrgUnitType;
 import jakarta.persistence.*;
 import lombok.Data;
@@ -17,6 +18,8 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Data
+// A unit already loaded as another unit's lazy parent is a Hibernate proxy; skip its proxy fields in JSON.
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @EqualsAndHashCode(exclude = {"organization", "parent"})
 @ToString(exclude = {"organization", "parent"})
 @Table(name = "department", indexes = {

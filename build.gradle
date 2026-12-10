@@ -48,6 +48,8 @@ dependencies {
     // For JSON processing (Jackson is included in Spring Boot starter)
     implementation 'org.modelmapper:modelmapper:3.1.0'
     implementation 'com.google.firebase:firebase-admin:9.3.0'
+    // Verifies Google ID tokens for "Sign in with Google" (same version firebase-admin uses)
+    implementation 'com.google.api-client:google-api-client:2.4.0'
     implementation group: 'org.springdoc', name: 'springdoc-openapi-starter-webmvc-ui', version: '2.5.0'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'nl.martijndwars:web-push:5.1.1'

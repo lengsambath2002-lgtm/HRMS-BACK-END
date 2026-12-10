@@ -5,7 +5,6 @@ import com.kosign.bizweb_lms.dto.SalaryImportValidationDto;
 import com.kosign.bizweb_lms.model.Public_Holiday;
 import com.kosign.bizweb_lms.model.User;
 import com.kosign.bizweb_lms.model.request.Overtime;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.model.status.OverTimeStatus;
 import com.kosign.bizweb_lms.repository.OverTimeRequestRepository;
 import com.kosign.bizweb_lms.repository.PublicHolidayRespository;
@@ -92,7 +91,7 @@ public class SalaryImportService {
             Sheet sheet = workbook.createSheet("Monthly Overtime");
             Row headerRow = sheet.createRow(0);
             String[] headers = {
-                    "Row", "Internal ID", "BizplayId", "Employee Name", "Team",
+                    "Row", "Internal ID", "LoginId", "Employee Name", "Team",
                     "Overtime Date", "Start Time", "End Time", "Total Hours", "Calc Total Hours",
                     "Basic Salary", "Overtime Fee", "Meal Fee", "Total Fee", "Objective", "Day of Week", "Holiday"
             };
@@ -480,7 +479,7 @@ public class SalaryImportService {
         }
 
         // Get user's job type (working days resolved per overtime date in createOvertimeRecord)
-        JobType jobType = user.getJobType() != null ? user.getJobType() : JobType.SW;
+        String jobType = user.getJobType();
 
         // Create one row per overtime entry
         int recordNumber = 1;
@@ -541,7 +540,7 @@ public class SalaryImportService {
      * Create an overtime record DTO for the response
      */
     private SalaryImportValidationDto createOvertimeRecord(
-            Overtime overtime, BigDecimal baseSalary, int workingDaysPerMonth, JobType jobType,
+            Overtime overtime, BigDecimal baseSalary, int workingDaysPerMonth, String jobType,
             int rowNumber, int recordNumber, User user) {
         
         LocalDate otDate = overtime.getOvertimeDate();
@@ -607,7 +606,7 @@ public class SalaryImportService {
         return SalaryImportValidationDto.builder()
                 .rowNumber(rowNumber)
                 .internalId(user.getInternalId() != null ? user.getInternalId() : "")
-                .employeeId(user.getBizplayId())
+                .employeeId(user.getLoginId())
                 .employeeName(user.getFullName() != null ? user.getFullName() : user.getName())
                 .team(team)
                 .overtimeDate(otDate)
@@ -643,7 +642,7 @@ public class SalaryImportService {
      * Uses standard rounding (HALF_UP) on hours and final amount.
      */
     private BigDecimal calculateOvertimeFee(Overtime overtime, BigDecimal baseSalary,
-                                             int workingDaysPerMonth, JobType jobType,
+                                             int workingDaysPerMonth, String jobType,
                                              double calcHours, boolean isHoliday, boolean isWeekend) {
         if (calcHours <= 0) {
             return BigDecimal.ZERO;

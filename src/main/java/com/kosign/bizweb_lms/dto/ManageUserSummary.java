@@ -14,9 +14,9 @@ public class ManageUserSummary {
 
     private Long userId;
     private String userName;
-    private String bizplayId;
+    private String loginId;
     private List<ManagerDto> managers;
     private String approverRemark;
-    private User referrerBizplayId;
+    private User referrerLoginId;
     private String reffererRemark;
 }

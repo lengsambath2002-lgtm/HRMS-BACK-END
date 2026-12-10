@@ -46,7 +46,7 @@ public class WorkHourSetService {
         }
         
         // Check if workType already exists
-        Optional<WorkHourSet> existingWorkHourSet = workHourSetRepository.findByOrgIdAndWorkType(currentCompany.id(), workHourSetRequestDto.getWorkType());
+        Optional<WorkHourSet> existingWorkHourSet = workHourSetRepository.findFirstByOrgIdAndWorkTypeOrderByIdAsc(currentCompany.id(), workHourSetRequestDto.getWorkType());
         log.debug("Checking if workType '{}' exists: {}", workHourSetRequestDto.getWorkType(), existingWorkHourSet.isPresent());
         
         if (existingWorkHourSet.isPresent()) {

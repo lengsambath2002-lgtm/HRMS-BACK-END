@@ -1,13 +1,11 @@
 package com.kosign.bizweb_lms.service.user;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
 import com.kosign.bizweb_lms.tenant.CompanySettings;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kosign.bizweb_lms.configuration.jwt.JwtTokenUtils;
 import com.kosign.bizweb_lms.dto.*;
-import com.kosign.bizweb_lms.dto.EmplCompareResponseDto;
-import com.kosign.bizweb_lms.dto.EmplSyncResponseDto;
 import com.kosign.bizweb_lms.exception.ForbiddenException;
 import com.kosign.bizweb_lms.exception.InternalServerErrorException;
 import com.kosign.bizweb_lms.exception.NotFoundExceptionClass;
@@ -23,32 +21,23 @@ import com.kosign.bizweb_lms.utils.FindLevelManager;
 import java.util.Comparator;
 
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.*;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RequestCallback;
-import org.springframework.web.client.RestTemplate;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static com.kosign.bizweb_lms.service.user.UserSyncService.ORGANIZATION_ID;
 
 @Service
 @RequiredArgsConstructor
@@ -66,13 +55,10 @@ public class UserService {
     private final DeviceManagementRepository deviceRepository;
     private final EmailService emailService;
 
-    @Value("${app.default-work-hour-id:3}")
-    private Long defaultWorkHourId;
     private final JwtTokenUtils utils;
     @Autowired
     private HttpServletRequest request;
 
-    private static final String JSON_FILE_PATH = "users.json";
     @Autowired
     @org.springframework.context.annotation.Lazy
     private LocalAuthService localAuthService;
@@ -110,118 +96,33 @@ public class UserService {
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Employee not found."));
     }
 
-    public void initializeUsers() throws Exception {
-        // Legacy BizWeb import: it writes into the original company only, so only that company may run it.
-        if (!ORGANIZATION_ID.equals(myOrgId())) {
-            throw new AuthException(HttpStatus.NOT_FOUND, "Not found.");
-        }
-        ObjectMapper objectMapper = new ObjectMapper();
-        Resource resource = new ClassPathResource(JSON_FILE_PATH);
-        try (InputStream inputStream = resource.getInputStream()) {
-            JsonNode rootNode = objectMapper.readTree(inputStream);
-            JsonNode usersNode = rootNode.path("payload").path("user");
-
-            for (JsonNode userNode : usersNode) {
-                Organization organization = organizationRepository.findById("UTLZ_590").orElse(null);
-
-                User user = userRepository.findByBizplayIdAndOrganization(
-                                userNode.path("userId").asText(), organization)
-                        .orElse(new User());
-
-                // Update user information and set roles
-                updateUserFromJson(organization, user, userNode);
-
-                // Save updated user
-                userRepository.save(user);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-            throw new RuntimeException("Failed to load users from JSON", e);
-        }
-    }
-
-    private void updateUserFromJson(Organization organization, User user, JsonNode userNode) {
-        // Set basic user properties
-        user.setBizplayId(userNode.path("userId").asText());
-        user.setName(userNode.path("flnm").asText());
-        user.setFullName(userNode.path("flnm").asText());
-        user.setEmail(userNode.path("eml").asText());
-        user.setPhone(userNode.path("clph_NO").asText());
-        user.setProfilePhoto(userNode.path("prfl_PHTG").asText());
-        user.setPosition(userNode.path("jbcl_NM").asText());
-        user.setOrganization(organization);
-
-        // Determine roles based on department and manager status
-        Set<Role> roles = new HashSet<>();
-
-        if (user.getDepartment() != null && user.getBizplayId() != null) {
-            String managerId = userRepository.findHrIdOrManagerIdByDepartmentName(user.getDepartment().getName());
-            System.out.println("Manager ID: " + managerId);
-
-            if (managerId != null && managerId.equals(user.getBizplayId()) || user.getDepartment().getName().equals("KOSIGN")) {
-                roles.add(Role.MANAGER_ADMIN);
-            }
-            if (managerId != null && managerId.equals(user.getBizplayId()) && user.getDepartment().getName().equals("HR")) {
-                roles.add(Role.HR_ADMIN);
-            }
-            if (managerId != null && !managerId.equals(user.getBizplayId())) {
-                roles.add(Role.USER);
-            }
-
-        }
-
-        user.setRoles(roles);
-        System.out.println("Assigned roles for user " + user.getBizplayId() + ": " + roles);
-
-        // Set department
-        String departmentCode = userNode.path("dvsn_CD").asText();
-        // Department codes repeat across companies: look only in this user's company.
-        Department department = organization == null ? null
-                : departmentRepository.findFirstByDepartmentCodeAndOrganization_Id(departmentCode, organization.getId()).orElse(null);
-        user.setDepartment(department);
-
-        // Initialize leave balance
-        List<LeaveType> leaveTypes = companySettings.leaveTypesFor(CompanySettings.orgOf(user));
-        for (LeaveType leaveType : leaveTypes) {
-            LeaveBalance leaveBalance = leaveBalanceRepository.findByUserAndLeaveTypeAndYear(user, leaveType, DateUtils.getCurrentYear())
-                    .orElse(LeaveBalance.builder()
-                            .year(DateUtils.getCurrentYear())
-                            .leaveType(leaveType)
-                            .balanceDay(companySettings.defaultDays(CompanySettings.orgOf(user), leaveType))
-                            .user(user)
-                            .build());
-            leaveBalanceRepository.save(leaveBalance);
-        }
-    }
-
-
-    public UserRole getUserRole(String bizplayId, String organizationId) {
-        Optional<User> optionalUser = userRepository.findByBizplayIdAndOrganization_Id(bizplayId, organizationId);
+    public UserRole getUserRole(String loginId, String organizationId) {
+        Optional<User> optionalUser = userRepository.findByLoginIdAndOrganization_Id(loginId, organizationId);
         return optionalUser.map(user -> new UserRole(
                 user.getRoles()
         )).orElse(null);
     }
 
     /** Roles of an employee of the signed-in user's company; another company's ID gives null (as "not found"). */
-    public UserRole getUserRoleInMyCompany(String bizplayId, String organizationId) {
+    public UserRole getUserRoleInMyCompany(String loginId, String organizationId) {
         String orgId = myOrgId();
         if (organizationId != null && !organizationId.equals(orgId)) {
             return null;
         }
-        return getUserRole(bizplayId, orgId);
+        return getUserRole(loginId, orgId);
     }
 
     public List<String> getAllPositions(){
         return userRepository.findAllPositionsByOrganization(myOrgId());
     }
 
-    public List<UserDto> updateRole(List<String> bizplayIds, Set<Role> roles) {
+    public List<UserDto> updateRole(List<String> loginIds, Set<Role> roles) {
 
         User updatedBy = getLoggedInUser();
         LocalDate updateDate = LocalDate.now();
 
         // Only employees of the signed-in user's company.
-        List<User> users = userRepository.findAllByBizplayIdInAndOrganization_Id(bizplayIds, myOrgId());
+        List<User> users = userRepository.findAllByLoginIdInAndOrganization_Id(loginIds, myOrgId());
 
         if (users.isEmpty()) {
             throw new NotFoundExceptionClass("User not found");
@@ -253,7 +154,7 @@ public class UserService {
             ManagerUserDto managerUserDto = new ManagerUserDto();
             managerUserDto.setUserId(allUser.getId());
             managerUserDto.setUserName(allUser.getName());
-            managerUserDto.setBizplayId(allUser.getBizplayId());
+            managerUserDto.setLoginId(allUser.getLoginId());
 
             // Use buildManagerHierarchy to get all managers recursively
             List<ManagerDto> managerDtos = findLevelManager.getAllManagers(allUser);
@@ -275,7 +176,7 @@ public class UserService {
             ManagerUserDto managerUserDto = new ManagerUserDto();
             managerUserDto.setUserId(allUser.getId());
             managerUserDto.setUserName(allUser.getName());
-            managerUserDto.setBizplayId(allUser.getBizplayId());
+            managerUserDto.setLoginId(allUser.getLoginId());
 
             // Use buildManagerHierarchy to get all managers recursively
             List<ManagerDto> managerDtos = findLevelManager.getAllManagers(allUser);
@@ -289,7 +190,7 @@ public class UserService {
     }
 
     /**
-     * Get all users by organization id (useInttId = org id, or bizplay id to resolve to that user's org).
+     * Get all users by organization id (useInttId = org id, or login id to resolve to that user's org).
      * Only HR_ADMIN can call this (HR or HR+Manager). Manager-only role cannot access.
      */
     public List<UserDto> getAllUser(String useInttId) {
@@ -307,7 +208,7 @@ public class UserService {
             ManagerUserDto managerUserDto = new ManagerUserDto();
             managerUserDto.setUserId(allUser.getId());
             managerUserDto.setUserName(allUser.getName());
-            managerUserDto.setBizplayId(allUser.getBizplayId());
+            managerUserDto.setLoginId(allUser.getLoginId());
 
             List<ManagerDto> managerDtos = findLevelManager.getAllManagers(allUser);
             managerUserDto.setManagers(managerDtos);
@@ -331,7 +232,7 @@ public class UserService {
         dto.setPosition(user.getPosition());
         dto.setJobType(user.getJobType() != null ? user.getJobType() : null);
         dto.setDefaultWorkHour(user.getDefault_work_hour());
-        dto.setBizplayId(user.getBizplayId());
+        dto.setLoginId(user.getLoginId());
         dto.setRole(user.getRoles());
         dto.setUpdatedBy(user.getUpdatedBy() != null? user.getUpdatedBy().getFullName() : null);
         dto.setUpdatedAd(user.getUpdatedAt());
@@ -346,31 +247,31 @@ public class UserService {
     public User getLoggedInUser() {
         String token = request.getHeader("Authorization").substring(7);
 
-        String bizplayId = utils.getUsernameFromToken(token);
+        String loginId = utils.getUsernameFromToken(token);
         String orgId = utils.getUseInttIdFromToken(token);
         // The token names both the login ID and the company; use both so companies never mix.
         if (orgId != null && !orgId.isBlank()) {
-            return userRepository.findByBizplayIdAndOrganization_Id(bizplayId, orgId)
+            return userRepository.findByLoginIdAndOrganization_Id(loginId, orgId)
                     .orElseThrow(() -> new NotFoundExceptionClass("Logged-in user not found"));
         }
-        return userRepository.findByBizplayId(bizplayId)
+        return userRepository.findByLoginId(loginId)
                 .orElseThrow(() -> new NotFoundExceptionClass("Logged-in user not found"));
     }
 
-    public boolean isUserExist(String bizplayId) {
-        return userRepository.findByBizplayId(bizplayId).isPresent();
+    public boolean isUserExist(String loginId) {
+        return userRepository.findByLoginId(loginId).isPresent();
     }
 
-    public Long getUserIdByBizplayId(String bizplayId) {
-        return userRepository.findByBizplayId(bizplayId)
+    public Long getUserIdByLoginId(String loginId) {
+        return userRepository.findByLoginId(loginId)
                 .map(User::getId)
                 .orElse(null);
     }
 
     @Transactional
-    public User createUser(String bizplayId) {
+    public User createUser(String loginId) {
         User user = new User();
-        user.setBizplayId(bizplayId);
+        user.setLoginId(loginId);
         user = userRepository.save(user);
         initializeLeaveBalances(user);
         return user;
@@ -447,7 +348,7 @@ public class UserService {
         ManagerUserDto managerUserDto = new ManagerUserDto();
         managerUserDto.setUserId(user.getId());
         managerUserDto.setUserName(user.getName());
-        managerUserDto.setBizplayId(user.getBizplayId());
+        managerUserDto.setLoginId(user.getLoginId());
 
         // Use buildManagerHierarchy to get all managers recursively
         List<ManagerDto> managerDtos = findLevelManager.getAllManagers(user);
@@ -489,7 +390,7 @@ public class UserService {
             ManagerUserDto managerUserDto = new ManagerUserDto();
             managerUserDto.setUserId(allUser.getId());
             managerUserDto.setUserName(allUser.getName());
-            managerUserDto.setBizplayId(allUser.getBizplayId());
+            managerUserDto.setLoginId(allUser.getLoginId());
 
             List<ManagerDto> managerDtos = new ArrayList<>();
             for (int i = 0; i < userManagers.size(); i++) {
@@ -497,7 +398,7 @@ public class UserService {
                 ManagerDto managerDto = new ManagerDto();
                 managerDto.setManagerId(userManager.getManager().getId());
                 managerDto.setManagerName(userManager.getManager().getName());
-                managerDto.setBizplayId(userManager.getManager().getBizplayId());
+                managerDto.setLoginId(userManager.getManager().getLoginId());
                 if (i == 0) {
                     managerDto.setRelationshipType("first-manager");
                 } else if (i == userManagers.size() - 1) {
@@ -529,7 +430,7 @@ public class UserService {
         String orgId = myOrgId();
 
         // Check for duplicates (login IDs are unique across companies)
-        Optional<User> existingUserOpt = userRepository.findByBizplayId(kosignUser.getUserId());
+        Optional<User> existingUserOpt = userRepository.findByLoginId(kosignUser.getUserId());
 
         if (existingUserOpt.isPresent()) {
             User existingUser = existingUserOpt.get();
@@ -540,10 +441,10 @@ public class UserService {
             existingUser.setAvailableChecking(existingUser.getAvailableChecking());
             if (kosignUser.getActiveStatus().equalsIgnoreCase("Y")){
                 existingUser.setActiveStatus("Y");
-                log.warn("User already exists with bizplayId: {}. Updating status to Y.", kosignUser.getUserId());
+                log.warn("User already exists with loginId: {}. Updating status to Y.", kosignUser.getUserId());
             }else {
                 existingUser.setActiveStatus("N");
-                log.warn("User already exists with bizplayId: {}. Updating status to N.", kosignUser.getUserId());
+                log.warn("User already exists with loginId: {}. Updating status to N.", kosignUser.getUserId());
             }
             return userRepository.save(existingUser);
         }
@@ -556,7 +457,7 @@ public class UserService {
         Department department = departmentRepository.findFirstByDepartmentCodeAndOrganization_Id(kosignUser.getDvsn_CD(), orgId)
                 .orElseThrow(() -> new RuntimeException("Department not found for code: " + kosignUser.getDvsn_CD()));
 
-        user.setBizplayId(kosignUser.getUserId());
+        user.setLoginId(kosignUser.getUserId());
         user.setFullName(kosignUser.getFlnm());
         user.setActiveStatus(kosignUser.getActiveStatus());
         user.setName(kosignUser.getFlnm());
@@ -567,10 +468,7 @@ public class UserService {
         user.setOrganization(organization);
         user.setInternalId(kosignUser.getEmp_NO());
         user.setDepartment(department);
-        if (department.getParentDepartmentCode().equals("GENERAL MANAGEMENT")){
-            user.setJobType(JobType.NON_SW);
-        }
-        user.setJobType(JobType.SW);
+        user.setJobType("GENERAL MANAGEMENT".equals(department.getParentDepartmentCode()) ? "NON_SW" : "SW");
         user.setAvailableChecking("N");
         user.setMultiDevices(MultiDevice.OFF);
 
@@ -592,9 +490,9 @@ public class UserService {
         String departmentName = user.getDepartment().getName();
         String user_manager = userRepository.findMangerId(user.getId());
         log.debug("Assigning roles for user: {}, Department: {}, Manager ID: {}",
-                user.getBizplayId(), departmentName, user_manager);
+                user.getLoginId(), departmentName, user_manager);
 
-        if (user_manager != null && user_manager.equals(user.getBizplayId())) {
+        if (user_manager != null && user_manager.equals(user.getLoginId())) {
             roles.add("HR".equalsIgnoreCase(departmentName) ? Role.HR_ADMIN : Role.MANAGER_ADMIN);
         } else {
             roles.add(Role.USER);
@@ -602,7 +500,7 @@ public class UserService {
 
         user.setRoles(roles);
 
-        // Set default work hour before leave balance (leave balance logic may use it). ID from app.default-work-hour-id (e.g. flexible).
+        // Set default work hour before leave balance (leave balance logic may use it).  The company's own default schedule.
         if (user.getDefault_work_hour() == null) {
             HourSet defaultWorkHour = companySettings.defaultHourSet(CompanySettings.orgOf(user));
             user.setDefault_work_hour(defaultWorkHour);
@@ -637,9 +535,9 @@ public class UserService {
 
 
     @Transactional
-    public void removeUserByUpdateActiveStatus(String bizplayId) {
-        User user = userRepository.findByBizplayIdAndOrganization_Id(bizplayId, myOrgId())
-                .orElseThrow(() -> new NotFoundExceptionClass("User not found with bizplayId: " + bizplayId));
+    public void removeUserByUpdateActiveStatus(String loginId) {
+        User user = userRepository.findByLoginIdAndOrganization_Id(loginId, myOrgId())
+                .orElseThrow(() -> new NotFoundExceptionClass("User not found with loginId: " + loginId));
         user.setActiveStatus("N");
         user.setAvailableChecking("N");
         deviceRepository.deleteAllByUserId(user.getId());
@@ -661,11 +559,6 @@ public class UserService {
         UserService userServiceProxy = applicationContext.getBean(UserService.class);
         userServiceProxy.removeUserByUpdateActiveStatus(otpConfirmRequest.getUserId());
         return ResponseEntity.ok("true");
-    }
-
-    @Transactional
-    public void removeDepartmentFromUser(){
-        userRepository.removeDepartmentFromUser();
     }
 
     @Transactional
@@ -691,7 +584,7 @@ public class UserService {
 //                }
 //
 //                log.info("Set {} active device(s) to INACTIVE for user {} when available checking set to N",
-//                        activeDevices.size(), user.getBizplayId());
+//                        activeDevices.size(), user.getLoginId());
 //            }
 //        }
         
@@ -737,7 +630,7 @@ public class UserService {
             }
             
             log.info("Activated {} pending device(s) for user {} when multi-device set to ON", 
-                    pendingDevices.size(), user.getBizplayId());
+                    pendingDevices.size(), user.getLoginId());
         } else if (multiDevice == MultiDevice.OFF) {
 
             // Find the device with the most recent createdAt date
@@ -767,7 +660,7 @@ public class UserService {
             String to = (updatedUser.getEmail() != null && !updatedUser.getEmail().isBlank())
                     ? updatedUser.getEmail()
                     : null;
-            String subject = "[WeHR] Multi-device setting updated to " + multiDevice;
+            String subject = "[CO-HR] Multi-device setting updated to " + multiDevice;
             Map<String, Object> model = new HashMap<>();
             model.put("userFullName", updatedUser.getFullName());
             model.put("multiDevice", multiDevice.name());
@@ -777,81 +670,5 @@ public class UserService {
         }
 
         return convertToDto(updatedUser);
-    }
-
-    /**
-     * Employee data is now maintained in HRMS itself (no external directory), so there is never
-     * anything to pull. Kept for the UMS screen: every user is reported as unchanged.
-     */
-    public List<EmplCompareSummaryDto> compareAllUsersByOrganizationId(String requestedOrganizationId) {
-        // The company in the path is ignored: always the signed-in user's own company.
-        String organizationId = myOrgId();
-        List<EmplCompareSummaryDto> results = new ArrayList<>();
-        for (User user : userRepository.findByOrganization_Id(organizationId)) {
-            if (user.getBizplayId() == null || user.getBizplayId().isBlank()) continue;
-            results.add(EmplCompareSummaryDto.builder()
-                    .bizplayId(user.getBizplayId())
-                    .name(user.getName())
-                    .isChanged("N")
-                    .emplInfo(new EmplCompareResponseDto.EmplInfo())
-                    .build());
-        }
-        return results;
-    }
-
-    /** Local employee info; isChanged is always "N" because HRMS is the source of truth. */
-    public EmplCompareResponseDto getEmplCompareInfo(String bizplayId, String requestedOrganizationId) {
-        // The company in the path is ignored: always the signed-in user's own company.
-        String organizationId = myOrgId();
-        User user = userRepository.findByBizplayIdAndOrganization_Id(bizplayId, organizationId)
-                .orElseThrow(() -> new NotFoundExceptionClass("User is not found: " + bizplayId));
-        EmplCompareResponseDto.AuthResponse auth = new EmplCompareResponseDto.AuthResponse();
-        auth.setId(String.valueOf(user.getId()));
-        auth.setUserId(user.getBizplayId());
-        auth.setIsUsed("Y");
-        auth.setIsMember("Y");
-        auth.setPrfl_PHTG(user.getProfilePhoto());
-        auth.setClph_NTNL_CD("+855");
-        auth.setUse_INTT_ID(organizationId);
-        auth.setEmp_NO(user.getInternalId());
-        auth.setEtr_DT(user.getHiredDate() != null ? user.getHiredDate().format(DateTimeFormatter.BASIC_ISO_DATE) : null);
-        auth.setEml(user.getEmail());
-        auth.setClph_NO(user.getPhone());
-        auth.setJbcl_NM(user.getPosition());
-        auth.setFlnm(user.getFullName());
-        if (user.getDepartment() != null) {
-            auth.setDvsn_CD(user.getDepartment().getDepartmentCode());
-            auth.setDvsn_NM(user.getDepartment().getName());
-        }
-        EmplCompareResponseDto.EmplComparePayload payload = new EmplCompareResponseDto.EmplComparePayload();
-        payload.setIsChanged("N");
-        payload.setAuthResponse(auth);
-        payload.setEmplInfo(new EmplCompareResponseDto.EmplInfo());
-
-        EmplCompareResponseDto dto = new EmplCompareResponseDto();
-        dto.setStatus(true);
-        dto.setMessage("Employee info is up to date.");
-        dto.setPayload(payload);
-        return dto;
-    }
-
-    /** Nothing to sync: employee data is edited directly in HRMS. */
-    @Transactional
-    public EmplSyncResponseDto compareAndSyncIfChanged(String bizplayId, String organizationId) {
-        return syncEmplAndUpdateLocal(bizplayId, organizationId);
-    }
-
-    /** Nothing to sync: employee data is edited directly in HRMS. */
-    @Transactional
-    public EmplSyncResponseDto syncEmplAndUpdateLocal(String bizplayId, String requestedOrganizationId) {
-        // The company in the path is ignored: always the signed-in user's own company.
-        userRepository.findByBizplayIdAndOrganization_Id(bizplayId, myOrgId())
-                .orElseThrow(() -> new NotFoundExceptionClass("User is not found: " + bizplayId));
-        EmplSyncResponseDto dto = new EmplSyncResponseDto();
-        dto.setStatus(true);
-        dto.setMessage("Employee info is up to date.");
-        dto.setPayload(null);
-        dto.setDate(null);
-        return dto;
     }
 }

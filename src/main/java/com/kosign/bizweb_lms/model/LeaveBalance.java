@@ -29,4 +29,12 @@ public class LeaveBalance {
     @Column(nullable = false)
     private Integer year;
 
+    /** First day these days can be used (null = from 1 January of the year). */
+    @Column(name = "valid_from")
+    private java.time.LocalDate validFrom;
+
+    /** Last day these days can be used; after it the balance has expired (null = 31 December of the year). */
+    @Column(name = "valid_until")
+    private java.time.LocalDate validUntil;
+
 }

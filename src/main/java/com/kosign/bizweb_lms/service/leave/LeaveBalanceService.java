@@ -81,6 +81,32 @@ public class LeaveBalanceService {
         return leaveBalanceRepository.findByUserAndYear(user, year);
     }
 
+    /**
+     * Generate leave balances for a period: days can be used from the start date until the expiry date and expire
+     * after it. The period lies within one calendar year (balances and used days are counted per year).
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public int initialLeaveBalancePeriod(LocalDate from, LocalDate until) {
+        if (from == null || until == null) throw new IllegalArgumentException("Choose both a start date and an expiry date.");
+        if (until.isBefore(from)) throw new IllegalArgumentException("The expiry date must be on or after the start date.");
+        if (until.getYear() != from.getYear())
+            throw new IllegalArgumentException("Start and expiry must be in the same year (balances are counted per year).");
+        int year = from.getYear();
+        initialLeaveBalance(year);
+        List<LeaveBalance> all = leaveBalanceRepository.findByYearAndUser_Organization_Id(year, currentCompany.id());
+        all.forEach(b -> {
+            b.setValidFrom(from);
+            b.setValidUntil(until);
+        });
+        leaveBalanceRepository.saveAll(all);
+        return all.size();
+    }
+
+    /** The period of a company's balances for a year (first dated balance), if HR generated one. */
+    public java.util.Optional<LeaveBalance> periodOf(String orgId, int year) {
+        return leaveBalanceRepository.findFirstByYearAndUser_Organization_IdAndValidUntilNotNull(year, orgId);
+    }
+
     public void initialLeaveBalance(int year) {
         // Only the signed-in user's company: its employees and the leave types it offers
         String orgId = currentCompany.id();
@@ -580,7 +606,7 @@ public class LeaveBalanceService {
                         "Sick leave (Sick 3 days up with a certificate from the hospital)"),
                 new LeaveType("SPECIAL_LEAVE", "Special Leave", 7.0,
                         "Special leave: deduct from AL first (Married, wife gives birth, immediate family passed away)"),
-                new LeaveType("MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days"),
+                new LeaveType("MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days, given when needed (not a yearly balance)"),
                 new LeaveType("WORK_RELATED_LEAVE", "Work Related Leave",0.0, "")
         );
 
@@ -882,6 +908,37 @@ public class LeaveBalanceService {
             user.setTopikLevel(null);
         }
 
+        // Basic profile (HRMS is the source of truth for these)
+        if (updateDTO.getFullName() != null) {
+            String fullName = updateDTO.getFullName().trim();
+            if (fullName.isEmpty()) {
+                throw new IllegalArgumentException("Full name is required.");
+            }
+            user.setFullName(fullName);
+            user.setName(fullName);
+        }
+        if (updateDTO.getPhone() != null) {
+            user.setPhone(updateDTO.getPhone().trim());
+        }
+        if (updateDTO.getPosition() != null) {
+            user.setPosition(updateDTO.getPosition().trim());
+        }
+        if (updateDTO.getEmail() != null) {
+            String email = updateDTO.getEmail().trim();
+            if (!email.isEmpty() && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+                throw new IllegalArgumentException("Email address is not valid.");
+            }
+            user.setEmail(email.isEmpty() ? null : email);
+            // Sign-in codes and temporary passwords go to the login account's email: keep it in step.
+            if (user.getLoginId() != null && user.getOrganization() != null) {
+                authAccountRepository.findByUserIdAndOrgId(user.getLoginId(), user.getOrganization().getId())
+                        .ifPresent(account -> {
+                            account.setEmail(user.getEmail());
+                            authAccountRepository.save(account);
+                        });
+            }
+        }
+
         // update internal
         if (updateDTO.getInternalId() != null) {
             user.setInternalId(updateDTO.getInternalId());
@@ -1047,16 +1104,16 @@ public class LeaveBalanceService {
     }
 
     /**
-     * Update Annual Leave by bizplay_id
-     * @param bizplayId bizplay_id
+     * Update Annual Leave by login_id
+     * @param loginId login_id
      * return user info
      */
-    public List<Map<String, Object>> updateAnnualLeaveBalance(@PathVariable("bizplay_id") List<String> bizplayId, Double annualLeaveBalance) {
+    public List<Map<String, Object>> updateAnnualLeaveBalance(@PathVariable("login_id") List<String> loginId, Double annualLeaveBalance) {
         List<Map<String, Object>> updatedUserDetails = new ArrayList<>();
         User updateBy = userService.getLoggedInUser();
-        for (String bizplayIdStr : bizplayId) {
+        for (String loginIdStr : loginId) {
             // Only employees of the signed-in user's company (others are skipped like unknown ids)
-            Optional<User> userOpt = currentCompany.ownUserByLoginId(bizplayIdStr);
+            Optional<User> userOpt = currentCompany.ownUserByLoginId(loginIdStr);
             if (userOpt.isPresent()) {
                 User user = userOpt.get();
                 user.setUpdatedBy(updateBy);
@@ -1077,10 +1134,7 @@ public class LeaveBalanceService {
      * Delete leave balance
      */
     public void removeLeaveBalance(int year) throws Exception {
-        User user = userService.getLoggedInUser();
-        if (!user.getRoles().contains(Role.HR_ADMIN)){
-            throw new ForbiddenException("You are not HR Admin");
-        }
+        // Permission (leave.policy) is checked by the controller.
         // Only the balances of the signed-in user's company
         List<LeaveBalance> leaveBalances = leaveBalanceRepository.findByYearAndUser_Organization_Id(year,
                 currentCompany.id());

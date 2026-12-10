@@ -17,13 +17,16 @@ public interface OvertimeBalanceRepository extends JpaRepository<OvertimeBalance
 
     List<OvertimeBalance> findByUserAndYear(User user, int year);
 
-    List<OvertimeBalance> findByBizplayIdAndYearAndMonth(String bizplayId, int year, int month);
+    List<OvertimeBalance> findByLoginIdAndYearAndMonth(String loginId, int year, int month);
 
-    List<OvertimeBalance> findByBizplayIdAndYear(String bizplayId, int year);
+    List<OvertimeBalance> findByLoginIdAndYear(String loginId, int year);
 
     boolean existsByUserAndYearAndMonth(User user, int year, int month);
 
     List<OvertimeBalance> findByYearAndMonth(int year, int month);
 
     List<OvertimeBalance> findByYear(int year);
+
+    List<OvertimeBalance> findByYearAndMonthAndUser_Organization_Id(int year, int month, String orgId);
+    boolean existsByYearAndMonthAndUser_Organization_Id(int year, int month, String orgId);
 }

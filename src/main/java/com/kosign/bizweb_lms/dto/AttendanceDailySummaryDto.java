@@ -8,7 +8,7 @@ import lombok.Data;
 public class AttendanceDailySummaryDto {
     private Long id;
     private String date;
-    private String bizplayId;
+    private String loginId;
     private String internalId;
     private String departmentName;
     private String fullName;

@@ -133,7 +133,7 @@ public class ReportingService {
         out.put("positions", positions);
         out.put("plannedHeadcount", headcount);
         out.put("vacancies", vacancies);
-        out.put("recentChanges", changeLogRepository.findByOrgIdOrderByCreatedAtDescIdDesc(orgId, PageRequest.of(0, 15)));
+        out.put("recentChanges", changeLogRepository.findByOrgIdAndEntityTypeNotOrderByCreatedAtDescIdDesc(orgId, "CALENDAR_EVENT", PageRequest.of(0, 15)));
         return out;
     }
 
@@ -152,8 +152,8 @@ public class ReportingService {
     private Map<String, Object> person(User u, OrgSupport.Tree units) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("id", u.getId());
-        p.put("loginId", u.getBizplayId());
-        p.put("name", Optional.ofNullable(u.getFullName()).orElse(u.getBizplayId()));
+        p.put("loginId", u.getLoginId());
+        p.put("name", Optional.ofNullable(u.getFullName()).orElse(u.getLoginId()));
         p.put("position", u.getPosition());
         p.put("photo", u.getProfilePhoto());
         Long unitId = u.getDepartment() == null ? null : u.getDepartment().getId();

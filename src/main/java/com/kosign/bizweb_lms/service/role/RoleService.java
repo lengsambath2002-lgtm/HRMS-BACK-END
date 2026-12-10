@@ -33,7 +33,9 @@ public class RoleService {
         p.put("leave.manage", "Manage leave requests");
         p.put("overtime.manage", "Manage overtime requests");
         p.put("attendance.manage", "Manage attendance");
-        p.put("leave.policy", "Annual leave & leave balances");
+        p.put("leave.policy", "Leave operations (balances & entitlements)");
+        p.put("overtime.policy", "Overtime operations (balances & working days)");
+        p.put("attendance.policy", "Attendance operations (schedules, locations, check-in methods)");
         p.put("employees.manage", "Employee management");
         p.put("users.manage", "User management (sign-ups, logins, locks)");
         p.put("departments.manage", "Organization structure (units, heads)");
@@ -41,8 +43,9 @@ public class RoleService {
         p.put("workflows.manage", "Approval workflows & delegations");
         p.put("roles.manage", "Roles & permissions");
         p.put("devices.manage", "Device approvals");
-        p.put("holidays.manage", "Holidays");
-        p.put("settings.manage", "Settings & policy");
+        p.put("holidays.manage", "Holidays & company events (calendar)");
+        p.put("policies.manage", "Company policies (write & publish)");
+        p.put("settings.manage", "Company settings (profile, sign-in)");
         PERMISSIONS = Collections.unmodifiableMap(p);
     }
 
@@ -90,9 +93,12 @@ public class RoleService {
         m.put("roleId", role == null ? null : role.getId());
         m.put("roleName", role == null ? null : role.getName());
         m.put("baseRole", role == null ? null : role.getBaseRole().name());
-        m.put("permissions", role == null ? List.of() : new ArrayList<>(role.getPermissions()));
+        // HR admins may do everything (same rule as requirePermission), including permissions added after their role was saved.
+        boolean hr = me.getRoles() != null && me.getRoles().contains(Role.HR_ADMIN);
+        m.put("permissions", hr ? new ArrayList<>(PERMISSIONS.keySet())
+                : role == null ? List.of() : new ArrayList<>(role.getPermissions()));
         m.put("dataScope", role == null ? "SELF" : role.effectiveScope().name());
-        m.put("platformAdmin", accountRepository.findByUserIdAndOrgId(me.getBizplayId(), me.getOrganization().getId())
+        m.put("platformAdmin", accountRepository.findByUserIdAndOrgId(me.getLoginId(), me.getOrganization().getId())
                 .map(a -> a.isPlatformAdmin()).orElse(false));
         return m;
     }
@@ -373,6 +379,29 @@ public class RoleService {
         if (!hr && (r == null || r.getPermissions() == null || !r.getPermissions().contains(permission))) {
             throw new AuthException(HttpStatus.FORBIDDEN, "You do not have permission to do this.");
         }
+        return me;
+    }
+
+    /** Whether the signed-in user is an HR admin or has this permission (no error when not). */
+    @Transactional
+    public boolean has(String permission) {
+        try {
+            requirePermission(permission);
+            return true;
+        } catch (AuthException e) {
+            return false;
+        }
+    }
+
+    /** Like requirePermission, but any one of the permissions is enough. */
+    @Transactional
+    public User requireAnyPermission(String... permissions) {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null) throw new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first.");
+        boolean hr = me.getRoles() != null && me.getRoles().contains(Role.HR_ADMIN);
+        CompanyRole r = roleOf(me);
+        boolean any = r != null && r.getPermissions() != null && java.util.Arrays.stream(permissions).anyMatch(r.getPermissions()::contains);
+        if (!hr && !any) throw new AuthException(HttpStatus.FORBIDDEN, "You do not have permission to do this.");
         return me;
     }
 

@@ -6,17 +6,12 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
-import io.swagger.v3.oas.annotations.servers.Server;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springdoc.core.models.GroupedOpenApi;
 
 @Configuration
 @OpenAPIDefinition(
-        servers = {
-                @Server(url = "https://wehr.kosign.dev/api/", description = "DEV Server"),
-                @Server(url = "/", description = "Local Server"),
-        },
         info = @Info(title = "API", version = "v1"),
         security = @SecurityRequirement(name = "bearerAuth")
 )

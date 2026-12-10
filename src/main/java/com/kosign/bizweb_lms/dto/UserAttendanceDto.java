@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 @Data
 public class UserAttendanceDto {
     private String date;
-    private String bizplayId;
+    private String loginId;
     private String internalId;
     private String startTime;
     private String endTime;

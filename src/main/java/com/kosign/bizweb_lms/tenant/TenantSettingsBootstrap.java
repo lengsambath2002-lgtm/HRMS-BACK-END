@@ -78,7 +78,7 @@ public class TenantSettingsBootstrap implements ApplicationRunner {
                 {"ANNUAL_LEAVE", "Annual Leave", 18.0, "Annual leave"},
                 {"SICK_LEAVE", "Sick Leave", 7.0, "Sick leave (Sick 3 days up with a certificate from the hospital)"},
                 {"SPECIAL_LEAVE", "Special Leave", 7.0, "Special leave: deduct from AL first (Married, wife gives birth, immediate family passed away)"},
-                {"MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days"},
+                {"MATERNITY_LEAVE", "Maternity Leave", 0.0, "90 days, given when needed (not a yearly balance)"},
                 {"WORK_RELATED_LEAVE", "Work Related Leave", 0.0, "Work related leave"}};
         for (Object[] t : types) {
             jdbc.update("INSERT INTO leave_type (id, name, default_balance_day, description) VALUES (?, ?, ?, ?) "

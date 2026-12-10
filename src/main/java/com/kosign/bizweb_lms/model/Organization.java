@@ -27,6 +27,10 @@ public class Organization {
     private Double lng;
     private Double range;
 
+    /** Check-in methods the company allows, comma separated: MOBILE, QR, MACHINE. Null = MOBILE,QR. */
+    @Column(name = "check_in_methods", length = 60)
+    private String checkInMethods;
+
     /** Code employees enter when they sign up (e.g. KOSIGN-4821). */
     @Column(unique = true, length = 40)
     private String code;
@@ -54,9 +58,25 @@ public class Organization {
     @Column(name = "logo", columnDefinition = "text")
     private String logo;
 
+    /** Square company icon (data URL), shown where there is no room for the logo, e.g. the collapsed sidebar. */
+    @JsonIgnore
+    @Column(name = "icon", columnDefinition = "text")
+    private String icon;
+
     /** Main colour of the company's screens, like #596AF4. */
     @Column(name = "brand_color", length = 7)
     private String brandColor;
+
+    /**
+     * Email domains whose Google accounts may use "Sign in with Google" for this company, comma-separated
+     * (e.g. "acme.com,acme.com.kh"). Empty: any Google account whose email matches an employee.
+     */
+    @Column(name = "google_domains", length = 500)
+    private String googleDomains;
+
+    /** Work schedule (seting_hours id) given to new employees. Empty: the company's first schedule. */
+    @Column(name = "default_hour_set_id")
+    private Long defaultHourSetId;
 
     @JsonIgnore
     public boolean isActive() {

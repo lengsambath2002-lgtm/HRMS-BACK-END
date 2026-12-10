@@ -9,8 +9,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @Data
 public class UserRequestDto {
-    private User approverBizplayId;
+    private User approverLoginId;
     private String approverRemark;
-    private User referrerBizplayId;
+    private User referrerLoginId;
     private String reffererRemark;
 }

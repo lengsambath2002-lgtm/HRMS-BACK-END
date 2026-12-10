@@ -16,6 +16,8 @@ import java.util.Optional;
 
 @Repository
 public interface LeaveRepository extends JpaRepository<Leave, Long> {
+    long countByLeaveType_Id(String leaveTypeId);
+
 
     @Query("SELECT DISTINCT l FROM Leave l JOIN FETCH l.user JOIN FETCH l.leaveType WHERE l.id IN :ids")
     List<Leave> findAllByIdWithUserAndLeaveType(@Param("ids") List<Long> ids);
@@ -26,7 +28,7 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
     @Query("SELECT DISTINCT l FROM Leave l LEFT JOIN FETCH l.managerApprovals WHERE l.id IN :ids")
     List<Leave> initializeManagerApprovals(@Param("ids") List<Long> ids);
 
-    List<Leave> findByApprover_BizplayId(String bizplayId);
+    List<Leave> findByApprover_LoginId(String loginId);
 
     /** Leaves where this user (by id; login ids repeat across companies) is an approver, within one company. */
     List<Leave> findByApprover_IdAndUser_Organization_Id(Long approverId, String orgId);
@@ -73,7 +75,7 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
 
     List<Leave> findByUser(User user);
 
-    Optional<Leave> findByIdAndApprover_BizplayId(Long id, String bizplayId);
+    Optional<Leave> findByIdAndApprover_LoginId(Long id, String loginId);
 
     @Query("SELECT SUM(l.workDayFraction) FROM Leave l WHERE l.status = :status and l.user = :user")
     Double sumWorkDayFractionByStatusAndUser(@Param("status") LeaveStatus status, @Param("user") User user);

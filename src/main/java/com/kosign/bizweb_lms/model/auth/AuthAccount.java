@@ -6,7 +6,7 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 /**
- * Login account owned by HRMS itself (replaces the BizWeb auth service).
+ * Login account owned by HRMS.
  * <p>
  * One row per login ID per organization. A row is created either by employee
  * self sign-up (requestStatus = N, waiting for HR approval) or automatically for
@@ -34,11 +34,11 @@ public class AuthAccount {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Login ID (same value as users.bizplay_id). */
+    /** Login ID (same value as users.login_id). */
     @Column(name = "user_id", nullable = false, length = 100)
     private String userId;
 
-    /** Organization ID (useInttId, e.g. UTLZ_590). */
+    /** Organization (company) ID, a.k.a. useInttId. */
     @Column(name = "org_id", nullable = false, length = 50)
     private String orgId;
 

@@ -178,7 +178,7 @@ public class AttendanceService {
 //                    String late_check_in_duration = "00:00:00";
 //                    String early_check_out_duration = "00:00:00";
 //
-//                    ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getBizplayId());
+//                    ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getLoginId());
 //
 //                    if (scans != null && !scans.isEmpty()) {
 //                        for (AttendanceScan scan : scans) {
@@ -299,7 +299,7 @@ public class AttendanceService {
 //                        String late_check_in_duration = "00:00:00";
 //                        String early_check_out_duration = "00:00:00";
 //
-//                        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getBizplayId());
+//                        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getLoginId());
 //
 //                        if (scans != null && !scans.isEmpty()) {
 //                            for (AttendanceScan scan : scans) {
@@ -396,7 +396,7 @@ public class AttendanceService {
 //                        String late_check_in_duration = "00:00:00";
 //                        String early_check_out_duration = "00:00:00";
 //
-//                        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getBizplayId());
+//                        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getLoginId());
 //
 //                        if (scans != null && !scans.isEmpty()) {
 //                            for (AttendanceScan scan : scans) {
@@ -468,19 +468,19 @@ public class AttendanceService {
 //
 //    }
 
-    public List<AttendanceDailySummaryDto> listUserByTypeOfTotalAttendanceByOrganization(LocalDate startDate, LocalDate endDate, String bizplayId, String filter) {
+    public List<AttendanceDailySummaryDto> listUserByTypeOfTotalAttendanceByOrganization(LocalDate startDate, LocalDate endDate, String loginId, String filter) {
         List<AttendanceDailySummaryDtoInjection> attendanceDailySummaryDtoInjections = attendanceRepository.findByUserOrganizationAndDateBetweenWithScansAndDepartmentWhereUserId(
                 startDate,
                 endDate,
                 currentCompany.id(),
-                bizplayId,
+                loginId,
                 filter
         );
         return attendanceDailySummaryDtoInjections.stream()
                 .map(p -> new AttendanceDailySummaryDto(
                         p.getId(),
                         p.getDate(),
-                        p.getBizplayId(),
+                        p.getLoginId(),
                         p.getInternalId(),
                         p.getDepartmentName(),
                         p.getFullName(),
@@ -889,7 +889,7 @@ public class AttendanceService {
 //                            }
 //                        }
 //                    }
-//                    ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getBizplayId());
+//                    ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getLoginId());
 //                    attendanceRepository.save(attendance);
 //
 //                    return new AttendanceSummary(
@@ -918,7 +918,7 @@ public class AttendanceService {
             throw new InternalServerErrorException("Start date must be after endDate");
         }
 
-        List<UserAttendanceInjection> userAttendanceInjectionList = attendanceRepository.findByDateBetweenWithScansAndDepartmentWhereUserId(startDate, endDate, com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(user), user.getBizplayId(), filter);
+        List<UserAttendanceInjection> userAttendanceInjectionList = attendanceRepository.findByDateBetweenWithScansAndDepartmentWhereUserId(startDate, endDate, com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(user), user.getLoginId(), filter);
         if (userAttendanceInjectionList == null || userAttendanceInjectionList.isEmpty()) {
             return new UserAttendancePresentResponseDto(Collections.emptyList(), 0, 0);
         }
@@ -926,7 +926,7 @@ public class AttendanceService {
         List<UserAttendanceDto> list = userAttendanceInjectionList.stream()
                 .map(p -> new UserAttendanceDto(
                         p.getDate(),
-                        p.getBizplayId(),
+                        p.getLoginId(),
                         p.getInternalId(),
                         p.getStartWorkTime(),
                         p.getEndWorkTime(),
@@ -1002,7 +1002,7 @@ public class AttendanceService {
 //        LocalTime nowTime = LocalTime.now();
 //
 //        // Fetch manager info once
-//        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(user.getBizplayId());
+//        ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(user.getLoginId());
 //
 //        return pageDates.stream()
 //                .map(date -> {
@@ -1162,7 +1162,7 @@ public class AttendanceService {
 //                }
 //            }
 //
-//            ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getBizplayId());
+//            ManagerUserDto managerUserDto = manageUserSevice.getUserWithManagersDto(attendance.getUser().getLoginId());
 //            attendanceRepository.save(attendance);
 //
 //            return new AttendanceSummary(
@@ -1214,7 +1214,7 @@ public class AttendanceService {
             LocalDate startDate,
             LocalDate endDate,
             String dvsn_CD,
-            List<String> bizplayId
+            List<String> loginId
     ) {
 
         User user = userService.getLoggedInUser();
@@ -1226,10 +1226,10 @@ public class AttendanceService {
         if (user.getRoles().contains(Role.HR_ADMIN)) {
 
             // Get attendance data with scans for the date range
-            List<AttendanceLedgerProjection> dtoList = attendanceRepository.findByUserOrganizationAndDateBetweenWithScansAndDepartmentByHR(startDate, endDate, currentCompany.id(), dvsn_CD, bizplayId);
+            List<AttendanceLedgerProjection> dtoList = attendanceRepository.findByUserOrganizationAndDateBetweenWithScansAndDepartmentByHR(startDate, endDate, currentCompany.id(), dvsn_CD, loginId);
             return dtoList.stream()
                     .map(p -> new AttendanceLedgerDto(
-                            p.getBizplayId(),
+                            p.getLoginId(),
                             p.getInternalId(),
                             p.getDepartmentName(),
                             p.getFullName(),
@@ -1261,7 +1261,7 @@ public class AttendanceService {
             List<AttendanceLedgerProjection> dtoList = attendanceRepository.findByUserOrganizationAndDateBetweenWithScansAndDepartmentByMG(startDate, endDate, currentCompany.id(), user.getDepartment().getId());
             return dtoList.stream()
                     .map(p -> new AttendanceLedgerDto(
-                            p.getBizplayId(),
+                            p.getLoginId(),
                             p.getInternalId(),
                             p.getDepartmentName(),
                             p.getFullName(),
@@ -1296,7 +1296,7 @@ public class AttendanceService {
     public List<AttendanceDailySummaryDto> listAttendanceOriginal(
             LocalDate startDate,
             LocalDate endDate,
-            List<String> bizplayId,
+            List<String> loginId,
             String dvsn_CD,
             String filter
     ){
@@ -1306,7 +1306,7 @@ public class AttendanceService {
                     startDate,
                     endDate,
                     currentCompany.id(),
-                    bizplayId,
+                    loginId,
                     dvsn_CD,
                     filter
             );
@@ -1314,7 +1314,7 @@ public class AttendanceService {
                     .map(p -> new AttendanceDailySummaryDto(
                             p.getId(),
                             p.getDate(),
-                            p.getBizplayId(),
+                            p.getLoginId(),
                             p.getInternalId(),
                             p.getDepartmentName(),
                             p.getFullName(),
@@ -1340,14 +1340,14 @@ public class AttendanceService {
                     endDate,
                     currentCompany.id(),
                     user.getDepartment().getId(),
-                    bizplayId,
+                    loginId,
                     filter
             );
             return attendanceDailySummaryDtoInjectionsMG.stream()
                     .map(p -> new AttendanceDailySummaryDto(
                             p.getId(),
                             p.getDate(),
-                            p.getBizplayId(),
+                            p.getLoginId(),
                             p.getInternalId(),
                             p.getDepartmentName(),
                             p.getFullName(),
@@ -1385,7 +1385,7 @@ public class AttendanceService {
             LocalDate startDate, LocalDate endDate) {
         User me = userService.getLoggedInUser();
         return attendanceRepository.getAttendancesByDate(startDate, endDate,
-                com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(me), me.getBizplayId());
+                com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(me), me.getLoginId());
     }
 
 }

@@ -1,6 +1,5 @@
 package com.kosign.bizweb_lms.service.announcement;
 
-import com.kosign.bizweb_lms.configuration.BuildConfig;
 import com.kosign.bizweb_lms.dto.AnnouncementResponseDto;
 import com.kosign.bizweb_lms.dto.CreateAnnouncementRequest;
 import com.kosign.bizweb_lms.dto.UpdateAnnouncementRequest;
@@ -33,6 +32,7 @@ public class AnnouncementService {
     private final AnnouncementRepository announcementRepository;
     private final UserService userService;
     private final Environment environment;
+    private final com.kosign.bizweb_lms.configuration.AppProperties appProperties;
 
     /**
      * Create a new announcement for the logged-in admin's organization.
@@ -72,7 +72,7 @@ public class AnnouncementService {
 
         Announcement saved = announcementRepository.save(announcement);
         log.info("Created announcement ID {} by user {} in organization {}", 
-                saved.getId(), loggedInUser.getBizplayId(), organization.getId());
+                saved.getId(), loggedInUser.getLoginId(), organization.getId());
 
         return convertToDto(saved);
     }
@@ -119,7 +119,7 @@ public class AnnouncementService {
         announcement.setUpdatedAt(LocalDateTime.now());
 
         Announcement updated = announcementRepository.save(announcement);
-        log.info("Updated announcement ID {} by user {}", updated.getId(), loggedInUser.getBizplayId());
+        log.info("Updated announcement ID {} by user {}", updated.getId(), loggedInUser.getLoginId());
 
         return convertToDto(updated);
     }
@@ -139,7 +139,7 @@ public class AnnouncementService {
                 .orElseThrow(() -> new NotFoundExceptionClass("Announcement not found or does not belong to your organization"));
 
         announcementRepository.delete(announcement);
-        log.info("Deleted announcement ID {} by user {}", id, loggedInUser.getBizplayId());
+        log.info("Deleted announcement ID {} by user {}", id, loggedInUser.getLoginId());
     }
 
     /**
@@ -231,7 +231,7 @@ public class AnnouncementService {
      */
     private AnnouncementResponseDto convertToDto(Announcement announcement) {
         List<String> attachmentList = announcement.getAttachments() != null ? announcement.getAttachments() : new ArrayList<>();
-        final String base = normalizeBaseUrl(BuildConfig.baseUrl());
+        final String base = normalizeBaseUrl(appProperties.publicUrl());
         final String filesPath = getFilesPathPrefix();
 
         List<String> attachmentsFileUrl = new ArrayList<>();
@@ -256,7 +256,7 @@ public class AnnouncementService {
                 .attachmentsImageUrl(attachmentsImageUrl)
                 .organizationId(announcement.getOrganization().getId())
                 .createdBy(announcement.getCreatedBy().getFullName())
-                .createdByBizplayId(announcement.getCreatedBy().getBizplayId())
+                .createdByLoginId(announcement.getCreatedBy().getLoginId())
                 .isActive(announcement.getIsActive())
                 .isPinned(announcement.getIsPinned())
                 .createdAt(announcement.getCreatedAt())

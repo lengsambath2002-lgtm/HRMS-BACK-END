@@ -16,8 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * HRMS's own auth API. The paths and payload field names match the BizWeb API the frontend
- * used before, so the frontend only needed its base URL changed.
+ * HRMS auth API: sign-in, OTP, password reset, sign-up requests and HR approval.
  * All paths are under the servlet context path, e.g. POST /api/v1/auth/credentials.
  */
 @RestController
@@ -51,6 +50,12 @@ public class LocalAuthController {
         return ok("Signed in successfully.", authService.loginWithOtp(body.get("userId"), body.get("useInttId"), code));
     }
 
+    @PostMapping("/auth/google")
+    @Operation(summary = "Sign in with a Google ID token (the Google account's email must belong to an active HRMS account)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> google(@RequestBody Map<String, String> body) {
+        return ok("Signed in successfully.", authService.loginWithGoogle(body.get("idToken"), body.get("useInttId")));
+    }
+
     @PostMapping("/auth/forgot-password")
     @Operation(summary = "Email a password-reset code")
     public ResponseEntity<ApiResponse<Map<String, Object>>> forgotPassword(@RequestBody Map<String, String> body) {
@@ -78,22 +83,47 @@ public class LocalAuthController {
         return ok("Your request has been sent to HR for approval.", authService.register(body));
     }
 
-    @GetMapping("/auth/departments/{orgId}")
-    @Operation(summary = "Departments for the sign-up form")
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> departments(@PathVariable String orgId) {
-        return ok("OK", authService.departments(orgId));
+    @GetMapping("/auth/register/check-id")
+    @Operation(summary = "Sign-up form: is this ID free?")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkSignupId(@RequestParam String id,
+                                                                          @RequestParam(required = false) String companyCode) {
+        return ok("OK", authService.checkSignupId(id, companyCode));
     }
 
-    @GetMapping("/auth/users/{userId}/{orgId}")
+    @PostMapping("/auth/register/send-code")
+    @Operation(summary = "Sign-up form: email a code to verify the email (companyCode, eml, flnm)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> sendSignupCode(@RequestBody Map<String, String> body) {
+        return ok("We sent a code to your email.", authService.sendSignupEmailCode(body.get("companyCode"), body.get("eml"), body.get("flnm")));
+    }
+
+    @PostMapping("/auth/register/verify-email")
+    @Operation(summary = "Sign-up form: check the emailed code; returns emailToken for /auth/register")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> verifySignupEmail(@RequestBody Map<String, String> body) {
+        return ok("Email verified.", authService.verifySignupEmail(body.get("companyCode"), body.get("eml"), body.get("code")));
+    }
+
+    @GetMapping("/auth/departments/{companyCode}")
+    @Operation(summary = "Departments for the sign-up form, by company code (the code HR gives employees)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> departments(@PathVariable String companyCode) {
+        return ok("OK", authService.departmentsByCompanyCode(companyCode));
+    }
+
+    @GetMapping({"/auth/users/{userId}", "/auth/users/{userId}/{orgId}"})
     @Operation(summary = "Account detail (masked email unless the caller is HR)")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> user(@PathVariable String userId, @PathVariable String orgId) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> user(@PathVariable String userId,
+            @PathVariable(required = false) String orgId,
+            @RequestParam(name = "useInttId", required = false) String useInttId) {
+        if (orgId == null) orgId = useInttId;
         return ok("OK", authService.accountDetail(userId, orgId));
     }
 
     /** Bare boolean: can this ID sign in? */
-    @GetMapping("/empl/account/{userId}/{orgId}")
+    @GetMapping({"/empl/account/{userId}", "/empl/account/{userId}/{orgId}"})
     @Operation(summary = "Whether the ID has an active account")
-    public ResponseEntity<Boolean> isActiveAccount(@PathVariable String userId, @PathVariable String orgId) {
+    public ResponseEntity<Boolean> isActiveAccount(@PathVariable String userId,
+            @PathVariable(required = false) String orgId,
+            @RequestParam(name = "useInttId", required = false) String useInttId) {
+        if (orgId == null) orgId = useInttId;
         return ResponseEntity.ok(authService.isActiveAccount(userId, orgId));
     }
 
@@ -122,48 +152,51 @@ public class LocalAuthController {
 
     // ------------------------------------------------------------- HR admin
 
-    @GetMapping("/auth/list-users/{appId}/{orgId}")
-    @Operation(summary = "[HR] Accounts and sign-up requests (isUsed = N means pending)")
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listUsers(@PathVariable String appId, @PathVariable String orgId) {
-        return ok("OK", authService.listAccounts(orgId));
+    // HR actions always apply to the signed-in HR admin's own company. The long forms with
+    // /{appId}/{orgId} are kept only so older clients keep working; those segments are ignored.
+
+    @GetMapping({"/auth/list-users", "/auth/list-users/{appId}/{orgId}"})
+    @Operation(summary = "[HR] Accounts and sign-up requests of my company (isUsed = N means pending)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listUsers() {
+        return ok("OK", authService.listAccounts());
     }
 
-    @DeleteMapping("/auth/approve/{userId}/{appId}/{orgId}")
+    @DeleteMapping({"/auth/approve/{userId}", "/auth/approve/{userId}/{appId}/{orgId}"})
     @Operation(summary = "[HR] Approve a sign-up request and issue a temporary password")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> approve(@PathVariable String userId, @PathVariable String appId, @PathVariable String orgId) {
-        return ok("User approved.", authService.approve(userId, orgId));
+    public ResponseEntity<ApiResponse<Map<String, Object>>> approve(@PathVariable String userId) {
+        return ok("User approved.", authService.approve(userId));
     }
 
-    @PostMapping("/auth/admin/reset-password/{userId}/{orgId}")
+    @PostMapping({"/auth/admin/reset-password/{userId}", "/auth/admin/reset-password/{userId}/{orgId}"})
     @Operation(summary = "[HR] Issue a temporary password (also unlocks the account)")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> adminResetPassword(@PathVariable String userId, @PathVariable String orgId) {
-        return ok("Temporary password issued.", authService.adminResetPassword(userId, orgId));
+    public ResponseEntity<ApiResponse<Map<String, Object>>> adminResetPassword(@PathVariable String userId) {
+        return ok("Temporary password issued.", authService.adminResetPassword(userId));
     }
 
-    @DeleteMapping("/auth/remove-request/{userId}/{appId}/{orgId}")
+    @DeleteMapping({"/auth/remove-request/{userId}", "/auth/remove-request/{userId}/{appId}/{orgId}"})
     @Operation(summary = "[HR] Reject a sign-up request or remove an account's access")
-    public ResponseEntity<ApiResponse<Void>> removeRequest(@PathVariable String userId, @PathVariable String appId, @PathVariable String orgId) {
-        authService.removeRequest(userId, orgId);
+    public ResponseEntity<ApiResponse<Void>> removeRequest(@PathVariable String userId) {
+        authService.removeRequest(userId);
         return ok("Request removed.", null);
     }
 
-    @DeleteMapping("/auth/remove-auth/{userId}/{orgId}")
+    @DeleteMapping({"/auth/remove-auth/{userId}", "/auth/remove-auth/{userId}/{orgId}"})
     @Operation(summary = "[HR] Disable sign-in for an account")
-    public ResponseEntity<ApiResponse<Void>> removeAuth(@PathVariable String userId, @PathVariable String orgId) {
-        authService.removeAuth(userId, orgId);
+    public ResponseEntity<ApiResponse<Void>> removeAuth(@PathVariable String userId) {
+        authService.removeAuth(userId);
         return ok("Sign-in disabled.", null);
     }
 
-    @GetMapping("/auth/lock-account/{appId}/{orgId}")
-    @Operation(summary = "[HR] Locked accounts")
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> lockedAccounts(@PathVariable String appId, @PathVariable String orgId) {
-        return ok("OK", authService.lockedAccounts(orgId));
+    @GetMapping({"/auth/lock-account", "/auth/lock-account/{appId}/{orgId}"})
+    @Operation(summary = "[HR] Locked accounts of my company")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> lockedAccounts() {
+        return ok("OK", authService.lockedAccounts());
     }
 
-    @DeleteMapping("/auth/reset-lock/{userId}/{orgId}")
+    @DeleteMapping({"/auth/reset-lock/{userId}", "/auth/reset-lock/{userId}/{orgId}"})
     @Operation(summary = "[HR] Unlock an account")
-    public ResponseEntity<ApiResponse<Void>> resetLock(@PathVariable String userId, @PathVariable String orgId) {
-        authService.resetLock(userId, orgId);
+    public ResponseEntity<ApiResponse<Void>> resetLock(@PathVariable String userId) {
+        authService.resetLock(userId);
         return ok("Account unlocked.", null);
     }
 

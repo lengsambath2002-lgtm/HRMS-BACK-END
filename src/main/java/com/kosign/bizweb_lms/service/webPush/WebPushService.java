@@ -63,7 +63,13 @@ public class WebPushService {
         
         if (existing.isPresent()) {
             WebPushSubscription subscription = existing.get();
-            subscription.setUserId(userId);
+            if (!java.util.Objects.equals(subscription.getUserId(), userId)) {
+                // The browser now belongs to someone else (e.g. another person signed in on it):
+                // drop the old registration instead of handing the previous user's record over.
+                subscriptionRepository.delete(subscription);
+                subscriptionRepository.flush();
+                return subscribe(userId, request);
+            }
             subscription.setP256dh(request.getKeys().getP256dh());
             subscription.setAuth(request.getKeys().getAuth());
             return subscriptionRepository.save(subscription);

@@ -1,6 +1,6 @@
 package com.kosign.bizweb_lms.utils;
 
-import com.kosign.bizweb_lms.configuration.BuildConfig;
+import com.kosign.bizweb_lms.configuration.AppProperties;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +20,7 @@ public class EmailService {
 
     private final JavaMailSender mailSender;
     private final TemplateEngine templateEngine;
+    private final AppProperties appProperties;
 
     /**
      * Send plain text email.
@@ -51,8 +52,8 @@ public class EmailService {
 
             Context context = new Context();
             Map<String, Object> mergedModel = model != null ? new HashMap<>(model) : new HashMap<>();
-            String baseUrl = BuildConfig.baseUrl();
-            mergedModel.putIfAbsent("appUrl", !baseUrl.isEmpty() ? baseUrl : "https://bizweb.kosign.dev");
+            // Links in emails open the web app (app.frontend-url)
+            mergedModel.putIfAbsent("appUrl", appProperties.frontendUrl());
             mergedModel.putIfAbsent("appAdminUrl", mergedModel.get("appUrl"));
             mergedModel.forEach(context::setVariable);
             String htmlBody = templateEngine.process(templateName, context);

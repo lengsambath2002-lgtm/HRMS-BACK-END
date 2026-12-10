@@ -2,7 +2,7 @@ package com.kosign.bizweb_lms.dto;
 
 public interface UserAttendanceInjection {
     String getDate();
-    String getBizplayId();
+    String getLoginId();
     String getInternalId();
     String getStartWorkTime();
     String getEndWorkTime();

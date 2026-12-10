@@ -9,7 +9,6 @@ import com.kosign.bizweb_lms.exception.NullPointerExceptionClass;
 import com.kosign.bizweb_lms.model.*;
 import com.kosign.bizweb_lms.model.request.Overtime;
 import com.kosign.bizweb_lms.model.request.OvertimeRequestTime;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.model.status.LeaveStatus;
 import com.kosign.bizweb_lms.model.status.OverTimeStatus;
 import com.kosign.bizweb_lms.model.status.Role;
@@ -46,6 +45,8 @@ import static com.kosign.bizweb_lms.model.status.OverTimeType.*;
 @RequiredArgsConstructor
 public class OverTimeRequestService {
     private final OverTimeRequestRepository overTimeRequestRepository;
+    private final org.springframework.beans.factory.ObjectProvider<JobTypeService> jobTypes;
+    private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.policy.CompanyRuleService> rules;
     private final UserService userService;
     private final UserRepository userRepository;
     private final ManageUseRepository manageUseRepository;
@@ -122,11 +123,15 @@ public class OverTimeRequestService {
             throw new NullPointerExceptionClass("End time cannot be null or blank.");
         }
 
-        JobType userJobType = user.getJobType() != null ? user.getJobType() : JobType.SW;
-        int totalOverTimePerMonth = (userJobType == JobType.SW) ? 40 : 12;
+        com.kosign.bizweb_lms.model.overtime.CompanyJobType userJobType = jobTypes.getObject().of(user);
+        // The month's own limit when HR started the month, else the job type's limit.
+        double totalOverTimePerMonth = overtimeBalanceLimit(user, request.getOvertimeDate())
+                .orElse(userJobType.getMonthlyLimitHours());
+        requireInsidePeriod(user, request.getOvertimeDate());
 
-        LocalDate firstDayOfMonth = YearMonth.now().atDay(1);
-        LocalDate lastDayOfMonth = YearMonth.now().atEndOfMonth();
+        // usage of the month the overtime is in (not the month it is requested in)
+        LocalDate firstDayOfMonth = YearMonth.from(request.getOvertimeDate()).atDay(1);
+        LocalDate lastDayOfMonth = YearMonth.from(request.getOvertimeDate()).atEndOfMonth();
         Integer totalMinutesThisMonth = overTimeRequestRepository.countOTApprovedDuration(user.getId(), firstDayOfMonth,
                 lastDayOfMonth);
         if (totalMinutesThisMonth == null) {
@@ -136,8 +141,8 @@ public class OverTimeRequestService {
 
         if (overtimeHourCount >= totalOverTimePerMonth) {
             throw new IllegalArgumentException(String.format(
-                    "Cannot request overtime: Monthly overtime limit reached. Limit: %d hours/month for %s",
-                    totalOverTimePerMonth, userJobType == JobType.SW ? "Software Engineer" : "Non-Software Engineer"));
+                    "Cannot request overtime: Monthly overtime limit reached. Limit: %s hours/month for %s",
+                    fmtHours(totalOverTimePerMonth), userJobType.getName()));
         }
 
         Optional<Overtime> existingOvertime = overTimeRequestRepository.findByUserAndOvertimeDateAndStatusNot(user,
@@ -218,24 +223,24 @@ public class OverTimeRequestService {
             managerDtos = Collections.emptyList();
         }
 
-        if (request.getApproverBizplayId() != null && !request.getApproverBizplayId().isEmpty()) {
+        if (request.getApproverLoginId() != null && !request.getApproverLoginId().isEmpty()) {
             if (managerDtos.isEmpty()) {
                 throw new NullPointerExceptionClass(
                         "You have no approver in the system. Please contact your admin to assign a manager.");
             }
             // Only approvers of the requester's company (login IDs can repeat across companies)
-            List<User> approver = userRepository.findAllByBizplayIdIn(request.getApproverBizplayId()).stream()
+            List<User> approver = userRepository.findAllByLoginIdIn(request.getApproverLoginId()).stream()
                     .filter(a -> orgId != null && orgId.equals(orgIdOf(a)))
                     .toList();
-            if (approver.size() != request.getApproverBizplayId().size()) {
+            if (approver.size() != request.getApproverLoginId().size()) {
                 throw new NotFoundExceptionClass("Approver not found");
             }
-            Set<String> managerBizplayIds = managerDtos.stream()
-                    .map(ManagerDto::getBizplayId)
+            Set<String> managerLoginIds = managerDtos.stream()
+                    .map(ManagerDto::getLoginId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
-            List<String> invalidApprovers = request.getApproverBizplayId().stream()
-                    .filter(id -> !managerBizplayIds.contains(id))
+            List<String> invalidApprovers = request.getApproverLoginId().stream()
+                    .filter(id -> !managerLoginIds.contains(id))
                     .collect(Collectors.toList());
             if (!invalidApprovers.isEmpty()) {
                 throw new ForbiddenException(
@@ -244,7 +249,7 @@ public class OverTimeRequestService {
             List<User> orderedApprovers = new ArrayList<>();
             for (ManagerDto managerDto : managerDtos) {
                 approver.stream()
-                        .filter(a -> a.getBizplayId().equals(managerDto.getBizplayId()))
+                        .filter(a -> a.getLoginId().equals(managerDto.getLoginId()))
                         .findFirst()
                         .ifPresent(orderedApprovers::add);
             }
@@ -261,8 +266,8 @@ public class OverTimeRequestService {
             setApproversFromManagerDtos(overtimeRequest, managerDtos);
         }
 
-        if (request.getReferrerBizplayIds() != null && !request.getReferrerBizplayIds().isEmpty()) {
-            User referrers = userRepository.findByBizplayIdAndOrganization_Id(request.getReferrerBizplayIds(), orgId)
+        if (request.getReferrerLoginIds() != null && !request.getReferrerLoginIds().isEmpty()) {
+            User referrers = userRepository.findByLoginIdAndOrganization_Id(request.getReferrerLoginIds(), orgId)
                     .orElseThrow(() -> new NotFoundExceptionClass("Referrers not found"));
             overtimeRequest.setReferrers(referrers);
         } else {
@@ -284,31 +289,19 @@ public class OverTimeRequestService {
         Duration calculatedDuration = Duration.between(startTime, endTime);
 
         long totalMinutes = calculatedDuration.toMinutes();
-        if (totalMinutes < 60) {
-            throw new IllegalArgumentException(
-                    "Overtime must be 1 hour or above. 30-minute overtime is not deemed as overtime.");
-        }
+        requireMinimum(user, totalMinutes);
 
         if (request.getOverTimeType() == WEEK_DAY) {
-            boolean isMoreThan2Hours = calculatedDuration.toHours() > 2 ||
-                    (calculatedDuration.toHours() == 2 && calculatedDuration.toMinutesPart() > 0);
-            if (isMoreThan2Hours && !request.getReason().startsWith("**")) {
-                throw new IllegalArgumentException(
-                        "For WEEK DAY, the duration more than 2 hours requires '**' at start of reason.");
-            }
-            if (calculatedDuration.toHours() > 3
-                    || (calculatedDuration.toHours() == 3 && calculatedDuration.toMinutesPart() > 0)) {
-                throw new IllegalArgumentException("For WEEK DAY, the duration cannot more than 3 hours.");
-            }
+            requireWeekdayLength(user, calculatedDuration, request.getReason());
         } else if (request.getOverTimeType() == WEEKEND || request.getOverTimeType() == HOLIDAY) {
-            int maxWeekendHolidayHours = (userJobType == JobType.SW) ? 6 : 5;
+            int maxWeekendHolidayHours = Math.min(userJobType.getWeekendMaxHours(), LEGAL_MAX_DAY_HOURS);
             if (calculatedDuration.toHours() > maxWeekendHolidayHours ||
                     (calculatedDuration.toHours() == maxWeekendHolidayHours
                             && calculatedDuration.toMinutesPart() > 0)) {
                 throw new IllegalArgumentException(String.format(
                         "For %s, the duration cannot more than %d hours for %s.",
                         request.getOverTimeType(), maxWeekendHolidayHours,
-                        userJobType == JobType.SW ? "Software Engineer" : "Non-Software Engineer"));
+                        userJobType.getName()));
             }
         }
 
@@ -414,32 +407,32 @@ public class OverTimeRequestService {
                     "Approver is required, please contact your admin.");
         }
 
-        List<String> bizplayIds = managerDtos.stream()
-                .map(ManagerDto::getBizplayId)
+        List<String> loginIds = managerDtos.stream()
+                .map(ManagerDto::getLoginId)
                 .filter(id -> id != null && !id.isEmpty())
                 .toList();
 
-        if (bizplayIds.isEmpty()) {
+        if (loginIds.isEmpty()) {
             throw new NullPointerExceptionClass("Approver is required, please contact your admin.");
         }
 
         // Only managers of the requester's company (login IDs can repeat across companies)
         String requesterOrgId = overtimeRequest.getUser() != null ? orgIdOf(overtimeRequest.getUser()) : null;
-        List<User> managers = userRepository.findAllByBizplayIdIn(bizplayIds).stream()
+        List<User> managers = userRepository.findAllByLoginIdIn(loginIds).stream()
                 .filter(m -> requesterOrgId != null && requesterOrgId.equals(orgIdOf(m)))
                 .toList();
-        if (managers.size() != bizplayIds.size()) {
-            Set<String> foundIds = managers.stream().map(User::getBizplayId).collect(Collectors.toSet());
-            List<String> missing = bizplayIds.stream().filter(id -> !foundIds.contains(id)).toList();
-            throw new EntityNotFoundException("Manager not found with bizplayId: " + missing);
+        if (managers.size() != loginIds.size()) {
+            Set<String> foundIds = managers.stream().map(User::getLoginId).collect(Collectors.toSet());
+            List<String> missing = loginIds.stream().filter(id -> !foundIds.contains(id)).toList();
+            throw new EntityNotFoundException("Manager not found with loginId: " + missing);
         }
 
         Map<String, User> managerMap = managers.stream()
-                .collect(Collectors.toMap(User::getBizplayId, u -> u));
+                .collect(Collectors.toMap(User::getLoginId, u -> u));
 
         List<User> orderedApprovers = managerDtos.stream()
-                .filter(dto -> dto.getBizplayId() != null && !dto.getBizplayId().isEmpty())
-                .map(dto -> managerMap.get(dto.getBizplayId()))
+                .filter(dto -> dto.getLoginId() != null && !dto.getLoginId().isEmpty())
+                .map(dto -> managerMap.get(dto.getLoginId()))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -1225,7 +1218,7 @@ public class OverTimeRequestService {
                 otStatus,
                 otIds,
                 loggedInUser.getId(),
-                loggedInUser.getBizplayId(),
+                loggedInUser.getLoginId(),
                 loggedInUser.getRoles().contains(Role.HR_ADMIN));
 
         List<Overtime> overtimeRequests = overTimeRequestRepository.findAllById(List.of(otIds));
@@ -1294,7 +1287,7 @@ public class OverTimeRequestService {
 
         // Get the user from the overtime request to get correct JobType
         User overtimeUser = overtimeRequest.getUser();
-        JobType userJobType = overtimeUser.getJobType() != null ? overtimeUser.getJobType() : JobType.SW;
+        com.kosign.bizweb_lms.model.overtime.CompanyJobType userJobType = jobTypes.getObject().of(overtimeUser);
         Set<String> holidayDates = loadHolidayDates(orgIdOf(overtimeUser));
 
         // Validate overtime type against overtime date (like in request method)
@@ -1360,10 +1353,7 @@ public class OverTimeRequestService {
         // Policy: Overtime has to be 1-hour or above; 30-minute overtime is not deemed
         // as overtime
         long totalMinutes = calculatedDuration.toMinutes();
-        if (totalMinutes < 60) {
-            throw new IllegalArgumentException(
-                    "Overtime must be 1 hour or above. 30-minute overtime is not deemed as overtime.");
-        }
+        requireMinimum(overtimeUser, totalMinutes);
 
         // Validate duration based on overtime type (like in request method)
         if (request.getOverTimeType() == WEEK_DAY) {
@@ -1372,26 +1362,10 @@ public class OverTimeRequestService {
             // reason)
             // Maximum calculation is 3 hours only
 
-            // Check if duration is more than 2 hours (including 2 hours with minutes)
-            boolean isMoreThan2Hours = calculatedDuration.toHours() > 2 ||
-                    (calculatedDuration.toHours() == 2 && calculatedDuration.toMinutesPart() > 0);
-
-            // If more than 2 hours, require '**' at start of reason
-            if (isMoreThan2Hours
-                    && (overtimeRequest.getReason() == null || !overtimeRequest.getReason().startsWith("**"))) {
-                throw new IllegalArgumentException(
-                        "For WEEK DAY, the duration more than 2 hours requires '**' at start of reason.");
-            }
-
-            if (calculatedDuration.toHours() > 3
-                    || (calculatedDuration.toHours() == 3 && calculatedDuration.toMinutesPart() > 0)) {
-                throw new IllegalArgumentException("For WEEK DAY, the duration cannot more than 3 hours.");
-            }
+            requireWeekdayLength(overtimeUser, calculatedDuration, overtimeRequest.getReason());
         } else if (request.getOverTimeType() == WEEKEND || request.getOverTimeType() == HOLIDAY) {
-            // Policy: Weekend & Holiday overtime maximum length
-            // Software Engineer (SW): Maximum 6 hours
-            // Non-Software Engineer (NON_SW): Maximum 5 hours
-            int maxWeekendHolidayHours = (userJobType == JobType.SW) ? 6 : 5;
+            // Weekend & holiday overtime maximum length comes from the person's job type
+            int maxWeekendHolidayHours = Math.min(userJobType.getWeekendMaxHours(), LEGAL_MAX_DAY_HOURS);
 
             if (calculatedDuration.toHours() > maxWeekendHolidayHours ||
                     (calculatedDuration.toHours() == maxWeekendHolidayHours
@@ -1399,7 +1373,7 @@ public class OverTimeRequestService {
                 throw new IllegalArgumentException(String.format(
                         "For %s, the duration cannot more than %d hours for %s.",
                         request.getOverTimeType(), maxWeekendHolidayHours,
-                        userJobType == JobType.SW ? "Software Engineer" : "Non-Software Engineer"));
+                        userJobType.getName()));
             }
         }
 
@@ -1598,8 +1572,8 @@ public class OverTimeRequestService {
         return overTimeRequestRepository.findByApproverIdAndCompany(user.getId(), currentCompany.id());
     }
 
-    public List<Overtime> getOvertimeRequestsByApprover(String approverBizplayId) {
-        return overTimeRequestRepository.findByApproverBizplayIdAndCompany(approverBizplayId, currentCompany.id());
+    public List<Overtime> getOvertimeRequestsByApprover(String approverLoginId) {
+        return overTimeRequestRepository.findByApproverLoginIdAndCompany(approverLoginId, currentCompany.id());
     }
 
     public List<Overtime> getOvertimeRequestsRequestedToApprover() {
@@ -1607,8 +1581,8 @@ public class OverTimeRequestService {
         return overTimeRequestRepository.findByApproverIdAndCompany(user.getId(), currentCompany.id());
     }
 
-    public List<Overtime> getOverTimeByApprover(String approverBizplayId) {
-        return overTimeRequestRepository.findByApproverBizplayIdAndCompany(approverBizplayId, currentCompany.id());
+    public List<Overtime> getOverTimeByApprover(String approverLoginId) {
+        return overTimeRequestRepository.findByApproverLoginIdAndCompany(approverLoginId, currentCompany.id());
     }
 
     public Page<OverTimeResponseDto> getLoggedInUserOvertimeRequests(LocalDate startDate, LocalDate endDate, int page,
@@ -1724,7 +1698,7 @@ public class OverTimeRequestService {
         responseDTO.setReason(overtimeRequest.getReason());
         responseDTO.setStatus(overtimeRequest.getStatus().toString());
 
-        // Include manager approval/rejection bizplayIds derived from managerApprovals
+        // Include manager approval/rejection loginIds derived from managerApprovals
         // map
         // Note: This includes both manager approvals and HR_ADMIN approvals/rejections
         if (overtimeRequest.getManagerApprovals() != null && !overtimeRequest.getManagerApprovals().isEmpty()) {
@@ -1732,7 +1706,7 @@ public class OverTimeRequestService {
                     .filter(e -> e.getValue() == OverTimeStatus.ACCEPTED)
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
-                        dto.setBizplayId(e.getKey().getBizplayId());
+                        dto.setLoginId(e.getKey().getLoginId());
                         dto.setDateTime(overtimeRequest.getApprovedDate());
                         return dto;
                     })
@@ -1742,7 +1716,7 @@ public class OverTimeRequestService {
                     .filter(e -> e.getValue() == OverTimeStatus.REJECTED)
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
-                        dto.setBizplayId(e.getKey().getBizplayId());
+                        dto.setLoginId(e.getKey().getLoginId());
                         dto.setDateTime(overtimeRequest.getRejectedDate());
                         return dto;
                     })
@@ -1809,7 +1783,63 @@ public class OverTimeRequestService {
             }
         }
         log.info("Synced {} approved overtime requests to balance for user {} between {} and {}",
-                synced, user.getBizplayId(), startDate, endDate);
+                synced, user.getLoginId(), startDate, endDate);
         return synced;
+    }
+
+    private double rule(User user, String key) {
+        return rules.getObject().num(orgIdOf(user), "overtime", key);
+    }
+
+    /** The company's minimum overtime length (Overtime policy). */
+    private void requireMinimum(User user, long minutes) {
+        double min = rule(user, "minHours");
+        if (minutes < Math.round(min * 60)) {
+            throw new IllegalArgumentException(String.format("Overtime must be at least %s hour%s.", fmtHours(min), min == 1 ? "" : "s"));
+        }
+    }
+
+    /**
+     * Weekday overtime (Overtime policy): up to the normal maximum; longer only for urgent work marked "**" at the
+     * start of the reason, up to the urgent maximum. Both stay within the legal 10-hour working day.
+     */
+    private void requireWeekdayLength(User user, Duration d, String reason) {
+        double normal = rule(user, "weekdayNormalMaxHours"), urgent = rule(user, "weekdayExceptionalMaxHours");
+        long minutes = d.toMinutes();
+        if (minutes > Math.round(urgent * 60)) {
+            throw new IllegalArgumentException(String.format("On a weekday, overtime cannot be longer than %s hours.", fmtHours(urgent)));
+        }
+        if (minutes > Math.round(normal * 60) && (reason == null || !reason.startsWith("**"))) {
+            throw new IllegalArgumentException(String.format(
+                    "Weekday overtime over %s hours is only for urgent work: start the reason with '**'.", fmtHours(normal)));
+        }
+    }
+
+    /** Cambodian Labour Law: a working day, overtime included, may not exceed 10 hours. */
+    public static final int LEGAL_MAX_DAY_HOURS = 10;
+
+    /** Refuses overtime on a day outside the period HR generated for that month. */
+    private void requireInsidePeriod(User user, LocalDate date) {
+        if (date == null) return;
+        overtimeBalanceService.findByUserAndYearAndMonth(user, date.getYear(), date.getMonthValue()).ifPresent(b -> {
+            if ((b.getValidFrom() != null && date.isBefore(b.getValidFrom()))
+                    || (b.getValidUntil() != null && date.isAfter(b.getValidUntil()))) {
+                throw new IllegalArgumentException(String.format(
+                        "Overtime on %s is outside the overtime period (%s to %s).", date,
+                        b.getValidFrom() == null ? date.withDayOfMonth(1) : b.getValidFrom(),
+                        b.getValidUntil() == null ? YearMonth.from(date).atEndOfMonth() : b.getValidUntil()));
+            }
+        });
+    }
+
+    /** The monthly limit HR set for that month, if the month was started. */
+    private Optional<Double> overtimeBalanceLimit(User user, LocalDate date) {
+        LocalDate d = date == null ? LocalDate.now() : date;
+        return overtimeBalanceService.findByUserAndYearAndMonth(user, d.getYear(), d.getMonthValue())
+                .map(com.kosign.bizweb_lms.model.OvertimeBalance::getMonthlyLimitHours);
+    }
+
+    private static String fmtHours(double h) {
+        return h == Math.rint(h) ? String.valueOf((long) h) : String.valueOf(h);
     }
 }

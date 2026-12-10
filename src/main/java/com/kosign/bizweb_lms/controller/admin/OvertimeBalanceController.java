@@ -29,11 +29,32 @@ import java.util.List;
 @RequestMapping("/admin/overtime_balance")
 @RequiredArgsConstructor
 public class OvertimeBalanceController {
+    private final com.kosign.bizweb_lms.service.role.RoleService roleService;
 
     private final OvertimeBalanceService overtimeBalanceService;
     private final OverTimeRequestService overTimeRequestService;
     private final UserRepository userRepository;
     private final UserService userService;
+    private final com.kosign.bizweb_lms.repository.OvertimeBalanceRepository overtimeBalanceRepository;
+    private final com.kosign.bizweb_lms.tenant.CurrentCompany currentCompany;
+
+    @GetMapping("/missing")
+    @Operation(summary = "Employees with no record in a started month: { started, missing: [names] }")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> missing(@RequestParam int year, @RequestParam int month) {
+        roleService.requirePermission("overtime.policy");
+        return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), "OK", overtimeBalanceService.missing(year, month), LocalDateTime.now()));
+    }
+
+    @DeleteMapping("/{year}/{month}")
+    @Operation(summary = "Delete the company's overtime balances for a month (to start the month again)")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> deleteMonth(@PathVariable int year, @PathVariable int month) {
+        roleService.requirePermission("overtime.policy");
+        var rows = overtimeBalanceRepository.findByYearAndMonthAndUser_Organization_Id(year, month, currentCompany.id());
+        if (rows.isEmpty()) throw new com.kosign.bizweb_lms.exception.AuthException(HttpStatus.NOT_FOUND, "That month has not been started.");
+        overtimeBalanceRepository.deleteAll(rows);
+        return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), "Overtime balances deleted.",
+                java.util.Map.of("deleted", rows.size()), LocalDateTime.now()));
+    }
 
     @GetMapping
     @Operation(
@@ -69,17 +90,17 @@ public class OvertimeBalanceController {
         }
     }
 
-    @GetMapping("/user/{bizplayId}")
+    @GetMapping("/user/{loginId}")
     @Operation(
-            summary = "Get overtime balance by user (bizplayId) and month/year",
-            description = "Admin: returns overtime balance for a user by bizplayId for the selected month and year. Returns null if no balance record exists for the specified month/year. Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests, not stored in the database."
+            summary = "Get overtime balance by user (loginId) and month/year",
+            description = "Admin: returns overtime balance for a user by loginId for the selected month and year. Returns null if no balance record exists for the specified month/year. Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests, not stored in the database."
     )
     public ResponseEntity<ApiResponse<OvertimeBalanceResponseDto>> getOvertimeBalanceByUser(
-            @PathVariable String bizplayId,
+            @PathVariable String loginId,
             @RequestParam("month") int month,
             @RequestParam("year") int year) {
         try {
-            OvertimeBalanceResponseDto dto = overtimeBalanceService.getOvertimeBalanceByBizplayIdAndMonthYear(bizplayId, month, year);
+            OvertimeBalanceResponseDto dto = overtimeBalanceService.getOvertimeBalanceByLoginIdAndMonthYear(loginId, month, year);
             if (dto == null) {
                 return ResponseEntity.ok(new ApiResponse<>(
                         false,
@@ -110,6 +131,7 @@ public class OvertimeBalanceController {
             description = "Creates overtime_balance rows for all users for each month (1–12) of the given year. Uses each user's job type for monthly limit. Only stores monthly_limit_hours; hoursUsed and sessionCount are calculated dynamically from approved overtime requests. Skips existing rows."
     )
     public ResponseEntity<ApiResponse<Integer>> initializeOvertimeBalance(@PathVariable int year) {
+        roleService.requirePermission("overtime.policy");
         try {
             int created = overtimeBalanceService.initializeOvertimeBalanceByYear(year);
             return ResponseEntity.ok(new ApiResponse<>(
@@ -131,11 +153,12 @@ public class OvertimeBalanceController {
     @PostMapping("/initialize")
     @Operation(
             summary = "Initialize overtime balance (month/year + job type limits)",
-            description = "Creates overtime_balance rows for all users in the logged-in admin's organization. You can select a specific month and year, and optionally override monthly_limit_hours by job type (SW / NON_SW). Organization is automatically determined from the logged-in admin user. Only stores monthly_limit_hours; hoursUsed and sessionCount are calculated dynamically from approved overtime requests. Skips existing rows."
+            description = "Creates overtime_balance rows for all users in the logged-in admin's organization. You can select a specific month and year, and optionally override monthly_limit_hours per job type (limitsByJobType). Organization is automatically determined from the logged-in admin user. Only stores monthly_limit_hours; hoursUsed and sessionCount are calculated dynamically from approved overtime requests. Skips existing rows."
     )
     public ResponseEntity<ApiResponse<Integer>> initializeOvertimeBalanceByRequest(
             @RequestBody InitializeOvertimeBalanceRequest request
     ) {
+        roleService.requirePermission("overtime.policy");
         try {
             int created = overtimeBalanceService.initializeOvertimeBalance(request);
             return ResponseEntity.ok(new ApiResponse<>(
@@ -154,13 +177,14 @@ public class OvertimeBalanceController {
         }
     }
 
-    @PutMapping("/user/{bizplayId}/job-type")
-    @Operation(summary = "Update user job type", description = "Updates the user's job type (SW/NON_SW). Also updates monthly_limit_hours for current and future months in overtime_balance for that user.")
+    @PutMapping("/user/{loginId}/job-type")
+    @Operation(summary = "Update user job type", description = "Updates the user's job type (a code from /v1/job-types). Also updates monthly_limit_hours for current and future months in overtime_balance for that user.")
     public ResponseEntity<ApiResponse<User>> updateJobType(
-            @PathVariable String bizplayId,
+            @PathVariable String loginId,
             @RequestBody UpdateJobTypeRequest request) {
+        roleService.requirePermission("overtime.policy");
         try {
-            User user = overtimeBalanceService.updateJobType(bizplayId, request);
+            User user = overtimeBalanceService.updateJobType(loginId, request);
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -177,16 +201,17 @@ public class OvertimeBalanceController {
         }
     }
 
-    @PutMapping("/user/{bizplayId}")
+    @PutMapping("/user/{loginId}")
     @Operation(
             summary = "Update overtime balance monthly limit for employee",
             description = "HR can manually update the monthly limit hours for an employee. Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests and cannot be manually updated. If the balance record doesn't exist, it will be created."
     )
     public ResponseEntity<ApiResponse<OvertimeBalanceResponseDto>> updateOvertimeBalance(
-            @PathVariable String bizplayId,
+            @PathVariable String loginId,
             @RequestBody UpdateOvertimeBalanceRequest request) {
+        roleService.requirePermission("overtime.policy");
         try {
-            OvertimeBalanceResponseDto updated = overtimeBalanceService.updateOvertimeBalance(bizplayId, request);
+            OvertimeBalanceResponseDto updated = overtimeBalanceService.updateOvertimeBalance(loginId, request);
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -203,21 +228,22 @@ public class OvertimeBalanceController {
         }
     }
 
-    @PostMapping("/sync/user/{bizplayId}")
+    @PostMapping("/sync/user/{loginId}")
     @Operation(
             summary = "Sync approved overtime requests to balance",
             description = "Ensures overtime_balance records exist for approved overtime requests within a date range. Creates balance records with monthly limits if they don't exist. Note: hoursUsed and sessionCount are always calculated dynamically from overtime requests, so this sync only ensures balance records exist for storing monthly limits. Only works for users in the logged-in admin's organization."
     )
     public ResponseEntity<ApiResponse<Integer>> syncOvertimeToBalance(
-            @PathVariable String bizplayId,
+            @PathVariable String loginId,
             @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        roleService.requirePermission("overtime.policy");
         try {
             // Look the employee up inside the signed-in admin's company only
-            User user = userRepository.findByBizplayIdAndOrganization_Id(bizplayId,
+            User user = userRepository.findByLoginIdAndOrganization_Id(loginId,
                             userService.getLoggedInUser().getOrganization() != null
                                     ? userService.getLoggedInUser().getOrganization().getId() : null)
-                    .orElseThrow(() -> new NotFoundExceptionClass("User not found for bizplayId: " + bizplayId));
+                    .orElseThrow(() -> new NotFoundExceptionClass("User not found for loginId: " + loginId));
             
             // Verify user belongs to admin's organization
             User loggedInUser = userService.getLoggedInUser();
@@ -299,16 +325,16 @@ public class OvertimeBalanceController {
         }
     }
 
-    @GetMapping("/user/{bizplayId}/year/{year}")
+    @GetMapping("/user/{loginId}/year/{year}")
     @Operation(
-            summary = "Get user overtime balance by bizplayId and year",
-            description = "Returns overtime balance for a user by bizplayId for months that have balance records in the given year. Only includes months where balance records exist. Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests."
+            summary = "Get user overtime balance by loginId and year",
+            description = "Returns overtime balance for a user by loginId for months that have balance records in the given year. Only includes months where balance records exist. Note: hoursUsed and sessionCount are calculated dynamically from approved overtime requests."
     )
     public ResponseEntity<ApiResponse<List<OvertimeBalanceResponseDto>>> getUserOvertimeBalanceByYear(
-            @PathVariable String bizplayId,
+            @PathVariable String loginId,
             @PathVariable int year) {
         try {
-            List<OvertimeBalanceResponseDto> balances = overtimeBalanceService.getUserOvertimeBalanceByYear(bizplayId, year);
+            List<OvertimeBalanceResponseDto> balances = overtimeBalanceService.getUserOvertimeBalanceByYear(loginId, year);
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),

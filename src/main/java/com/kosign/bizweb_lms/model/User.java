@@ -4,7 +4,6 @@ package com.kosign.bizweb_lms.model;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.model.status.MultiDevice;
 import com.kosign.bizweb_lms.model.status.Role;
 import com.kosign.bizweb_lms.model.status.TopikLevel;
@@ -38,8 +37,8 @@ public class User {
 
     @Column(name = "profile_photo")
     private String profilePhoto;
-    @Column(name = "bizplay_id")
-    private String bizplayId;
+    @Column(name = "login_id")
+    private String loginId;
     @JoinColumn(name = "organization_id")
     @ManyToOne
     @JsonIgnore  // This will prevent it from being included in the response
@@ -70,8 +69,7 @@ public class User {
     private String internalId;
 
     @Column(name = "job_type")
-    @Enumerated(EnumType.STRING)
-    private JobType jobType;
+    private String jobType;
 
     @Column(name = "topik_level")
     @Enumerated(EnumType.STRING)

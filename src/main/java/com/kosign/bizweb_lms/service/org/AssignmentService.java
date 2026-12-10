@@ -60,8 +60,8 @@ public class AssignmentService {
         List<EmployeeAssignment> rows = assignmentRepository.findByOrgIdAndUserIdOrderByStartDateDescIdDesc(orgId, userId);
         LocalDate today = LocalDate.now();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("user", Map.of("id", user.getId(), "name", Optional.ofNullable(user.getFullName()).orElse(user.getBizplayId()),
-                "loginId", user.getBizplayId()));
+        out.put("user", Map.of("id", user.getId(), "name", Optional.ofNullable(user.getFullName()).orElse(user.getLoginId()),
+                "loginId", user.getLoginId()));
         out.put("current", rows.stream().filter(a -> a.isCurrentOn(today)).map(names::view).toList());
         out.put("history", rows.stream().map(names::view).toList());
         return out;
@@ -397,7 +397,7 @@ public class AssignmentService {
             gradeRepository.findByOrgIdOrderByTrackAscRankAsc(orgId).forEach(g -> grades.put(g.getId(),
                     g.getName() + (g.getTrack() == CareerGrade.Track.MANAGEMENT ? " (Mgmt)" : "")));
             userRepository.findByOrganization_IdOrderByIdDesc(orgId).forEach(u ->
-                    people.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getBizplayId())));
+                    people.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getLoginId())));
         }
 
         Map<String, Object> view(EmployeeAssignment a) {

@@ -1,5 +1,6 @@
 package com.kosign.bizweb_lms.service.storage;
 
+import com.kosign.bizweb_lms.configuration.AppProperties;
 import com.kosign.bizweb_lms.configuration.BuildConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.FileSystemResource;
@@ -28,22 +29,17 @@ public class FileSystemStorageService implements StorageService {
 
     private final Path filePath;
     private final Path imagePath;
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
 
-    public FileSystemStorageService() {
-        // Use BuildConfig to get folder path based on environment mode
-        // Images go to: BuildConfig.getFolderPath()/storage/image
-        // Files go to: BuildConfig.getFolderPath()/temporary
-        String folderPath = BuildConfig.getFolderPath();
-        // Remove trailing slash if present
-        String normalizedLocation = folderPath.endsWith("/") || folderPath.endsWith("\\") 
-                ? folderPath.substring(0, folderPath.length() - 1) 
-                : folderPath;
-        Path basePath = Paths.get(normalizedLocation);
+    public FileSystemStorageService(AppProperties appProperties) {
+        // Images: <app.storage.root>/storage/image, other files: <app.storage.root>/storage/temporary
+        Path basePath = appProperties.storageRoot();
+        String normalizedLocation = basePath.toString();
         this.filePath = basePath.resolve(BuildConfig.STORAGE).resolve(BuildConfig.TEMPORARY);
         this.imagePath = basePath.resolve(BuildConfig.STORAGE).resolve(BuildConfig.IMAGE);
         
         log.info("Storage paths initialized:");
-        log.info("Storage location from BuildConfig: {}", normalizedLocation);
+        log.info("Storage root (app.storage.root): {}", normalizedLocation);
         log.info("File path: {}", this.filePath.toAbsolutePath());
         log.info("Image path: {}", this.imagePath.toAbsolutePath());
     }
@@ -55,8 +51,8 @@ public class FileSystemStorageService implements StorageService {
 
     @Override
     public String store(MultipartFile file, String username, String companyPrefix) {
-        // Keep original filename (no generated rename). We only sanitize to prevent path traversal
-        // and invalid filesystem characters.
+        // Stored name: "{company}_{random}_{original name}". The random part (96 bits) keeps two uploads
+        // with the same name from overwriting each other and makes file URLs impossible to guess.
         String originalFilename = Objects.requireNonNull(file.getOriginalFilename(), "Original filename is required");
         String baseName = Paths.get(originalFilename).getFileName().toString().trim();
         if (baseName.isEmpty()) {
@@ -72,13 +68,14 @@ public class FileSystemStorageService implements StorageService {
         if (safeFileName.isBlank()) {
             throw new StorageException("Failed to store file with invalid filename.");
         }
+        byte[] token = new byte[12];
+        random.nextBytes(token);
+        safeFileName = java.util.HexFormat.of().formatHex(token) + "_" + safeFileName;
         if (companyPrefix != null && !companyPrefix.isBlank()) {
-            // Files of all companies share one folder: the company prefix keeps one company from
-            // overwriting (or listing/deleting) another company's file with the same name.
+            // Files of all companies share one folder: the company prefix marks which company owns
+            // the file (used when listing and deleting).
             String prefix = companyPrefix.replaceAll("[^A-Za-z0-9_\\-]", "_") + "_";
-            if (!safeFileName.startsWith(prefix)) {
-                safeFileName = prefix + safeFileName;
-            }
+            safeFileName = prefix + safeFileName;
         }
 
         // Get file extension (for routing to image vs temporary)
@@ -112,7 +109,7 @@ public class FileSystemStorageService implements StorageService {
             log.info("File saved to path: {}", destinationFile.toAbsolutePath());
             log.info("Filename: {}", safeFileName);
             
-            return safeFileName; // Return the original filename (sanitized)
+            return safeFileName; // stored name (company prefix + random part + sanitized original name)
         } catch (IOException e) {
             throw new StorageException("Failed to store file.", e);
         }

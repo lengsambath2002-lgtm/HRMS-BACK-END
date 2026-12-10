@@ -30,16 +30,16 @@ public interface OverTimeRequestRepository extends JpaRepository<Overtime, Long>
 
         List<Overtime> findByUser(User user);
 
-        Optional<Overtime> findByIdAndApprover_BizplayId(Long id, String bizplayId);
+        Optional<Overtime> findByIdAndApprover_LoginId(Long id, String loginId);
 
-        List<Overtime> findByApprover_BizplayId(String bizplayId);
+        List<Overtime> findByApprover_LoginId(String loginId);
 
         /** Requests where this user (by ID, unique across companies) is an approver, limited to one company. */
         @Query("SELECT DISTINCT o FROM Overtime o JOIN o.approver a WHERE a.id = :approverId AND o.user.organization.id = :orgId")
         List<Overtime> findByApproverIdAndCompany(@Param("approverId") Long approverId, @Param("orgId") String orgId);
 
-        @Query("SELECT DISTINCT o FROM Overtime o JOIN o.approver a WHERE a.bizplayId = :bizplayId AND o.user.organization.id = :orgId")
-        List<Overtime> findByApproverBizplayIdAndCompany(@Param("bizplayId") String bizplayId, @Param("orgId") String orgId);
+        @Query("SELECT DISTINCT o FROM Overtime o JOIN o.approver a WHERE a.loginId = :loginId AND o.user.organization.id = :orgId")
+        List<Overtime> findByApproverLoginIdAndCompany(@Param("loginId") String loginId, @Param("orgId") String orgId);
 
         Optional<Overtime> findByIdAndUser_Id(Long overtimeRequestId, Long userId);
 
@@ -249,13 +249,13 @@ public interface OverTimeRequestRepository extends JpaRepository<Overtime, Long>
                         ":otStatus, " +
                         "ARRAY[:otIds]::BIGINT[], " +
                         ":approverId, " +
-                        ":bizplay_id, " +
+                        ":login_id, " +
                         ":isHR);", nativeQuery = true)
         void updateOvertimeStatus(
                         @Param("otStatus") String otStatus,
                         @Param("otIds") Long[] otIds,
                         @Param("approverId") Long approverId,
-                        @Param("bizplay_id") String bizplayId,
+                        @Param("login_id") String loginId,
                         @Param("isHR") boolean isHR);
 
         @Query(value = " SELECT COUNT(um.manager_id)::BIGINT" +

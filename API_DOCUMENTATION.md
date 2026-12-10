@@ -1,7 +1,7 @@
 # Leave and Overtime Request API Documentation
 
 ## Overview
-This documentation covers endpoints for leave requests, overtime requests, employee summary, and **user management / sync** (compare and sync with external BizWeb API, get all users by organization). Responses that return lists of requests include status counts in the payload: `request_count`, `pending_count`, `rejected_count`, `accepted_count`, and `total_count` (REQUEST + PENDING).
+This documentation covers endpoints for leave requests, overtime requests, employee summary, and **user management** (list users by organization, create missing login accounts). Responses that return lists of requests include status counts in the payload: `request_count`, `pending_count`, `rejected_count`, `accepted_count`, and `total_count` (REQUEST + PENDING).
 
 ---
 
@@ -60,7 +60,7 @@ GET /new/manager/admin/leave/getAllLeaveRequest?startDate=2026-01-01&endDate=202
           "id": 45,
           "name": "John Doe",
           "email": "john.doe@example.com",
-          "bizplayId": "EMP001",
+          "loginId": "EMP001",
           "department": {
             "id": 1,
             "name": "Engineering",
@@ -179,7 +179,7 @@ GET /new/manager/admin/overtime/allOvertimeRequest?startDate=2026-01-01&endDate=
           "id": 45,
           "name": "John Doe",
           "email": "john.doe@example.com",
-          "bizplayId": "EMP001",
+          "loginId": "EMP001",
           "department": {
             "id": 1,
             "name": "Engineering",
@@ -472,7 +472,7 @@ GET /summary?year=2026
 
 **For frontend:** The endpoints in this section are **new APIs**. Use the base URL and paths below; all require `Authorization: Bearer <token>` unless otherwise noted.
 
-These endpoints support comparing and syncing user (employee) data with an external BizWeb API, and listing all users by organization.
+These endpoints list users by organization and create login accounts for employees who don't have one.
 
 ---
 
@@ -500,7 +500,7 @@ These endpoints support comparing and syncing user (employee) data with an exter
 | 500  | Internal Server Error | Server or database error. |
 
 **Response (200 OK)**  
-`payload`: array of `UserDto` (id, name, email, department, position, bizplayId, role, managerUserDto, etc.).
+`payload`: array of `UserDto` (id, name, email, department, position, loginId, role, managerUserDto, etc.).
 
 **cURL Example**
 ```bash
@@ -510,149 +510,20 @@ curl -X GET "http://your-domain.com/new/manager/admin/user_management/allUser/UT
 
 ---
 
-### 6.2 Compare User Info (Single User – Subordinate)
+### 6.2 Create Missing Login Accounts (Admin)
 
-**Endpoint:** `GET /subordinate/compare/info/{bizplayId}/{organizationId}`
+**Endpoint:** `POST /admin/user_management/sync`
 
-**Description:** Calls the external compare API for one user. Returns whether data has changed (`isChanged`: "Y"/"N") and current auth/empl info. Uses the request’s `Authorization` header to call the external API.
+**Description:** Employee data is maintained in HRMS (there is no external directory to sync from). This creates a login account (approved, no password yet) for every employee of the signed-in HR admin's company that doesn't have one. Employees then set a password with "Forgot password", or HR issues a temporary one. Used by the UMS "Update" button.
 
-**Path Parameters**
+**Headers:** `Authorization: Bearer <token>` required. **Access:** HR_ADMIN.
 
-| Parameter        | Type   | Required | Description     |
-|-----------------|--------|----------|-----------------|
-| `bizplayId`     | String | Yes      | User’s bizplay ID (e.g. sambath) |
-| `organizationId`| String | Yes      | Organization ID (e.g. UTLZ_590)  |
-
-**Headers:** `Authorization: Bearer <token>` required.
-
-**Status codes (new)**
-
-| Code | Status text      | Description |
-|------|------------------|-------------|
-| 200  | OK               | Success; payload has isChanged, authResponse, emplInfo. |
-| 401  | Unauthorized     | Missing or invalid JWT. |
-| 500  | Internal Server Error | External compare API or server error. |
-
-**Response (200 OK)**  
-`payload`: `{ "isChanged": "N"|"Y", "authResponse": { ... }, "emplInfo": { } | { "flnm": "...", ... } }`. When nothing changed, `emplInfo` is `{}`.
+**Response (200 OK)** (plain text): `User sync completed. N new login account(s) created.`
 
 **cURL Example**
 ```bash
-curl -X GET "http://your-domain.com/subordinate/compare/info/sambath/UTLZ_590" \
+curl -X POST "http://your-domain.com/admin/user_management/sync" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
----
-
-### 6.3 Compare Then Sync User (Single User – Subordinate)
-
-**Endpoint:** `POST /subordinate/sync/{bizplayId}/{organizationId}`
-
-**Description:** Compares first with the external API. **Only if** `isChanged` = "Y" **and** `emplInfo` has data, calls the external sync API (PUT) and updates the local user. Otherwise returns "Nothing to update" without calling sync.
-
-**Path Parameters**
-
-| Parameter        | Type   | Required | Description     |
-|-----------------|--------|----------|-----------------|
-| `bizplayId`     | String | Yes      | User’s bizplay ID |
-| `organizationId`| String | Yes      | Organization ID  |
-
-**Headers:** `Authorization: Bearer <token>` required.
-
-**Status codes (new)**
-
-| Code | Status text      | Description |
-|------|------------------|-------------|
-| 200  | OK               | Success; either synced (payload set) or skipped (message "Nothing to update...", payload null). |
-| 401  | Unauthorized     | Missing or invalid JWT. |
-| 404  | Not Found        | User or organization not found when applying sync. |
-| 500  | Internal Server Error | External sync API or server error. |
-
-**Response (200 OK)**  
-- When synced: `message` e.g. "Employee Info Sync successfully.", `payload`: sync payload (user fields).  
-- When skipped: `message` e.g. "Nothing to update (isChanged=N)." or "Nothing to update (emplInfo empty).", `payload`: null.
-
-**cURL Example**
-```bash
-curl -X POST "http://your-domain.com/subordinate/sync/sambath/UTLZ_590" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
----
-
-### 6.4 Compare All Users by Organization (Admin)
-
-**Endpoint:** `GET /admin/user_management/compare/{organizationId}`
-
-**Description:** Calls the external compare API for **every user** in the given organization (from local DB). Returns a list of compare results per user (bizplayId, name, isChanged, emplInfo, or error). Use before company sync to see which users have changes.
-
-**Path Parameters**
-
-| Parameter        | Type   | Required | Description     |
-|-----------------|--------|----------|-----------------|
-| `organizationId`| String | Yes      | Organization ID (e.g. UTLZ_590) |
-
-**Headers:** `Authorization: Bearer <token>` required. **Access:** typically HR_ADMIN (or roles allowed for `/api/admin`).
-
-**Status codes (new)**
-
-| Code | Status text      | Description |
-|------|------------------|-------------|
-| 200  | OK               | Success; payload is list of compare results per user. |
-| 401  | Unauthorized     | Missing or invalid JWT. |
-| 403  | Forbidden        | User not allowed to access admin compare. |
-| 500  | Internal Server Error | Server or external compare API error. |
-
-**Response (200 OK)**  
-`payload`: array of:
-- `bizplayId`, `name`, `isChanged` ("Y"/"N"), `emplInfo` ({} or { flnm, ... }), or `error` if compare failed for that user.
-
-**cURL Example**
-```bash
-curl -X GET "http://your-domain.com/admin/user_management/compare/UTLZ_590" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
----
-
-### 6.5 Sync All Users by Organization (Admin)
-
-**Endpoint:** `POST /admin/user_management/sync/{organizationId}`
-
-**Description:** Syncs users from the external system (Kosign/BizWeb) for the given organization. Calls the company sync API (PUT), then fetches users via the filter API and updates local DB. Requires `Authorization` header (via request headers).
-
-**Path Parameters**
-
-| Parameter        | Type   | Required | Description     |
-|-----------------|--------|----------|-----------------|
-| `organizationId`| String | Yes      | Organization ID (e.g. UTLZ_590) |
-
-**Query Parameters (optional)**
-
-| Parameter  | Type   | Required | Description                                  |
-|------------|--------|----------|----------------------------------------------|
-| `appId`    | String | No       | App ID for external filter API; default used if omitted |
-| `status`   | String | No       | Status filter (e.g. ALL, ACTIVE); default ALL |
-
-**Headers:** `Authorization: Bearer <token>` required (passed as request headers, e.g. `HttpHeaders`). **Access:** Admin (e.g. HR_ADMIN).
-
-**Status codes (new)**
-
-| Code | Status text      | Description |
-|------|------------------|-------------|
-| 200  | OK               | Sync completed; message "User sync completed.", payload null. |
-| 401  | Unauthorized     | Missing or invalid Authorization header. |
-| 403  | Forbidden        | User not allowed to access admin sync. |
-| 4xx/5xx | (as returned) | From external sync/filter API; status and message reflect upstream error. |
-
-**Response (200 OK)**  
-`message`: "User sync completed.", `payload`: null.
-
-**cURL Example**
-```bash
-curl -X POST "http://your-domain.com/admin/user_management/sync/UTLZ_590?appId=666121c2bf39f079789ff754&status=ALL" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -H "Content-Type: application/json"
 ```
 
 ---
@@ -751,40 +622,36 @@ curl -X GET "http://your-domain.com/new/manager/admin/user_management/allUser/UT
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
 ```
 
-### Subordinate – Compare User Info
+### Admin – Create Missing Login Accounts
 ```bash
-curl -X GET "http://your-domain.com/subordinate/compare/info/sambath/UTLZ_590" \
+curl -X POST "http://your-domain.com/admin/user_management/sync" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
-### Subordinate – Compare Then Sync User
-```bash
-curl -X POST "http://your-domain.com/subordinate/sync/sambath/UTLZ_590" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
-### Admin – Compare All Users by Organization
-```bash
-curl -X GET "http://your-domain.com/admin/user_management/compare/UTLZ_590" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
-
-### Admin – Sync All Users by Organization
-```bash
-curl -X POST "http://your-domain.com/admin/user_management/sync/UTLZ_590?appId=666121c2bf39f079789ff754&status=ALL" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -H "Content-Type: application/json"
 ```
 
 ---
 
 ## Changelog
 
+### Version 1.4.0 (2026-12-10)
+- Settings that used to be fixed in `application.properties` are now managed in the app:
+  - **First-run setup** (public, only while no platform admin exists): `GET /v1/setup/status` → `{ setupRequired }`; `POST /v1/setup` with `setupCode` (printed in the server log at startup), `companyName`, `userId`, `flnm`, `eml`, `password`. Creates the platform's own company (active at once) and its first platform admin. 403 wrong code, 409 already set up. Replaces `app.platform.bootstrap-*`.
+  - **Platform admins** (platform admins only): `GET /platform/admins`; `POST /platform/admins` `{ orgId, userId }`; `DELETE /platform/admins/{orgId}/{userId}` (the last platform admin cannot be removed). Replaces `app.platform.admin-ids`.
+  - `POST /platform/companies/{orgId}/users/{userId}/reset-password` (platform admins): emails a temporary password, e.g. to a locked-out HR admin. Replaces `app.auth.bootstrap-admin-password`.
+  - `GET|PUT /v1/company/branding` also has `googleDomains` (email domains allowed for Sign in with Google, per company; empty = any; replaces `app.auth.google.allowed-domains`) and `defaultHourSetId` (the company's work schedule for new employees; empty = its first schedule; replaces `app.default-work-hour-id`).
+- The login ID field is called `loginId` everywhere (was `bizplayId`); database columns `users.login_id` and `overtime_balance.login_id` (renamed automatically from `bizplay_id` at startup).
+- `GET /v1/auth/departments/{companyCode}` takes the company code (not the company ID).
+
+### Version 1.3.0 (2026-12-10)
+- Removed the BizWeb compare/sync endpoints (`GET /subordinate/compare/info/...`, `POST /subordinate/sync/...`, `GET /admin/user_management/compare/{organizationId}`) and `GET /admin/user_management/initialize`: HRMS is the only source of employee data.
+- `POST /admin/user_management/sync` now only creates missing login accounts (section 6.2).
+- New `POST /v1/auth/google` (public): body `{ "idToken": "<Google ID token>" }`. The backend verifies the token with Google (signature, issuer, expiry, audience = `app.auth.google.client-id`), requires a verified email, and signs in the one active HRMS account using that email; returns the same session payload as `/v1/auth/credentials`. Errors: 400 token missing, 401 invalid token, 403 pending/disabled/inactive, 404 no account uses the email (or Google sign-in disabled), 409 several accounts use the email, 423 locked.
+- `PUT /admin/leave_balance/update/leave_balance/{userId}` also accepts `fullName`, `email`, `phone` and `position`; a changed email is copied to the employee's login account.
+
 ### Version 1.2.0 (2026-02-05)
 - **User Management & Sync APIs (Section 6):**
   - **GET /new/manager/admin/user_management/allUser/{useInttId}** – get all users by organization ID
-  - **GET /subordinate/compare/info/{bizplayId}/{organizationId}** – compare single user with external API
-  - **POST /subordinate/sync/{bizplayId}/{organizationId}** – compare then sync single user (only when isChanged=Y and emplInfo has data)
+  - **GET /subordinate/compare/info/{loginId}/{organizationId}** – compare single user with external API
+  - **POST /subordinate/sync/{loginId}/{organizationId}** – compare then sync single user (only when isChanged=Y and emplInfo has data)
   - **GET /admin/user_management/compare/{organizationId}** – compare all users in organization
   - **POST /admin/user_management/sync/{organizationId}** – sync all users (path + optional appId, status; Authorization via request headers)
 - Added cURL examples for all new endpoints

@@ -34,7 +34,7 @@ public class AdminSalaryImportController {
     @GetMapping("/download-template")
     @Operation(
             summary = "Download Excel template for salary import",
-            description = "Returns an Excel (.xlsx) file with headers: BizplayId, Full Name, salary. Use this template to fill in employee data for import."
+            description = "Returns an Excel (.xlsx) file with headers: LoginId, Full Name, salary. Use this template to fill in employee data for import."
     )
     public ResponseEntity<byte[]> downloadSalaryImportTemplate() {
         try {

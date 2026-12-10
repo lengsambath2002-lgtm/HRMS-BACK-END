@@ -16,7 +16,7 @@ import java.util.List;
 @AllArgsConstructor
 public class OvertimeBalanceUserYearSummaryDto {
     private Integer year; // The year
-    private String user; // bizplayId
+    private String user; // loginId
     private List<OvertimeBalanceMonthDetailDto> monthDetails; // List of months with data
     private Double totalHoursUsed; // Total hours used by this user across all months
     private Integer totalSessions; // Total sessions by this user across all months

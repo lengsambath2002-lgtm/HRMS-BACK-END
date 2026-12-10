@@ -58,6 +58,12 @@ public class LeaveService {
     private final StorageService storageService;
     private final CurrentCompany currentCompany;
     private final CompanySettings companySettings;
+    private final com.kosign.bizweb_lms.repository.LeaveBalanceRepository leaveBalanceRepository;
+    private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.policy.CompanyRuleService> rules;
+
+    private static String days(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
+    }
 
     /** Public holidays of one company (holidays are per company). */
     private Set<String> loadHolidayDates(String orgId) {
@@ -89,8 +95,8 @@ public class LeaveService {
     }
 
     /** Users with these login ids inside one company (login ids are only unique per company). */
-    private List<User> usersByLoginIdsInCompany(Collection<String> bizplayIds, String orgId) {
-        return userRepository.findAllByBizplayIdIn(new ArrayList<>(bizplayIds)).stream()
+    private List<User> usersByLoginIdsInCompany(Collection<String> loginIds, String orgId) {
+        return userRepository.findAllByLoginIdIn(new ArrayList<>(loginIds)).stream()
                 .filter(u -> u.getOrganization() != null && Objects.equals(u.getOrganization().getId(), orgId))
                 .toList();
     }
@@ -594,9 +600,9 @@ public class LeaveService {
             Department hrDepartment = orgId == null ? null
                     : departmentRepository.findByNameAndOrganization("HR", leave.getUser().getOrganization()).orElse(null);
             if (hrDepartment != null) {
-                String hrId = userRepository.findCeoIdOrHrId(hrDepartment.getName());
+                String hrId = userRepository.findCeoIdOrHrIdInOrganization(hrDepartment.getName(), orgId);
                 if (hrId != null && !hrId.isEmpty()) {
-                    userRepository.findByBizplayIdAndOrganization_Id(hrId, orgId).ifPresent(recipients::add);
+                    userRepository.findByLoginIdAndOrganization_Id(hrId, orgId).ifPresent(recipients::add);
                 }
             }
         } catch (Exception e) {
@@ -674,7 +680,7 @@ public class LeaveService {
     // leaveStatus,
     // leaveIds,
     // loggedInUser.getId(),
-    // loggedInUser.getBizplayId(),
+    // loggedInUser.getLoginId(),
     // loggedInUser.getRoles().contains(Role.HR_ADMIN)
     // );
     //
@@ -709,29 +715,29 @@ public class LeaveService {
                     "Approver is required, please contact your admin.");
         }
 
-        List<String> bizplayIds = managerDtos.stream()
-                .map(ManagerDto::getBizplayId)
+        List<String> loginIds = managerDtos.stream()
+                .map(ManagerDto::getLoginId)
                 .filter(id -> id != null && !id.isEmpty())
                 .toList();
 
-        if (bizplayIds.isEmpty()) {
+        if (loginIds.isEmpty()) {
             throw new NullPointerExceptionClass("Approver is required, please contact your admin.");
         }
 
         // Approvers must be in the requester's company (login ids repeat across companies)
-        List<User> managers = usersByLoginIdsInCompany(bizplayIds, CompanySettings.orgOf(leaveRequest.getUser()));
-        if (managers.size() != bizplayIds.size()) {
-            Set<String> foundIds = managers.stream().map(User::getBizplayId).collect(Collectors.toSet());
-            List<String> missing = bizplayIds.stream().filter(id -> !foundIds.contains(id)).toList();
-            throw new EntityNotFoundException("Manager not found with bizplayId: " + missing);
+        List<User> managers = usersByLoginIdsInCompany(loginIds, CompanySettings.orgOf(leaveRequest.getUser()));
+        if (managers.size() != loginIds.size()) {
+            Set<String> foundIds = managers.stream().map(User::getLoginId).collect(Collectors.toSet());
+            List<String> missing = loginIds.stream().filter(id -> !foundIds.contains(id)).toList();
+            throw new EntityNotFoundException("Manager not found with loginId: " + missing);
         }
 
         Map<String, User> managerMap = managers.stream()
-                .collect(Collectors.toMap(User::getBizplayId, u -> u));
+                .collect(Collectors.toMap(User::getLoginId, u -> u));
 
         List<User> orderedApprovers = managerDtos.stream()
-                .filter(dto -> dto.getBizplayId() != null && !dto.getBizplayId().isEmpty())
-                .map(dto -> managerMap.get(dto.getBizplayId()))
+                .filter(dto -> dto.getLoginId() != null && !dto.getLoginId().isEmpty())
+                .map(dto -> managerMap.get(dto.getLoginId()))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -960,15 +966,18 @@ public class LeaveService {
         double workdayFraction = calculateWorkdayFraction(startDate, endDate,
                 leaveRequestDTO.getStartShift(), leaveRequestDTO.getEndShift(), holidayDates);
 
+        // Leave policy of the company (Settings → Leave → Policy)
         if ("SICK_LEAVE".equals(leaveRequestDTO.getLeaveTypeId())) {
-            if (workdayFraction < 3.0) {
-                throw new BadRequestException("Sick leave must be at least 3 days.");
+            double minDays = rules.getObject().num(orgId, "leave", "sickMinDays");
+            if (workdayFraction < minDays) {
+                throw new BadRequestException("Sick leave must be at least " + days(minDays) + " days.");
             }
         }
 
         if ("SPECIAL_LEAVE".equals(leaveRequestDTO.getLeaveTypeId())) {
-            if (workdayFraction > 6.0) {
-                throw new BadRequestException("Special leave cannot exceed more than 6 days.");
+            double maxDays = rules.getObject().num(orgId, "leave", "specialMaxDays");
+            if (workdayFraction > maxDays) {
+                throw new BadRequestException("Special leave cannot be more than " + days(maxDays) + " days.");
             }
         }
 
@@ -983,6 +992,20 @@ public class LeaveService {
         );
         if (hasOverlappingLeave) {
             throw new BadRequestException("Cannot request leave with overlapping shifts");
+        }
+
+        // Leave days can only be used inside the period HR generated them for; afterwards they have expired.
+        LeaveBalance b = leaveBalanceRepository.findByUserAndLeaveTypeAndYear(user, leaveType, startDate.getYear()).orElse(null);
+        if (b != null) {
+            if (b.getValidUntil() != null && endDate.isAfter(b.getValidUntil())) {
+                throw new BadRequestException(String.format(
+                        "Your %s days for %d expire%s on %s. Choose days up to that date.", leaveType.getName(),
+                        b.getYear(), b.getValidUntil().isBefore(LocalDate.now()) ? "d" : "", b.getValidUntil()));
+            }
+            if (b.getValidFrom() != null && startDate.isBefore(b.getValidFrom())) {
+                throw new BadRequestException(String.format(
+                        "Your %s days for %d can be used from %s.", leaveType.getName(), b.getYear(), b.getValidFrom()));
+            }
         }
 
         Leave leave = new Leave();
@@ -1037,21 +1060,21 @@ public class LeaveService {
             managerDtos = Collections.emptyList();
         }
 
-        if (leaveRequestDTO.getApproverBizplayId() != null && !leaveRequestDTO.getApproverBizplayId().isEmpty()) {
+        if (leaveRequestDTO.getApproverLoginId() != null && !leaveRequestDTO.getApproverLoginId().isEmpty()) {
             if (managerDtos.isEmpty()) {
                 throw new NullPointerExceptionClass(
                         "You have no approver in the system. Please contact your admin to assign a manager.");
             }
-            List<User> approver = usersByLoginIdsInCompany(leaveRequestDTO.getApproverBizplayId(), orgId);
-            if (approver.size() != leaveRequestDTO.getApproverBizplayId().size()) {
+            List<User> approver = usersByLoginIdsInCompany(leaveRequestDTO.getApproverLoginId(), orgId);
+            if (approver.size() != leaveRequestDTO.getApproverLoginId().size()) {
                 throw new NotFoundExceptionClass("Approver not found");
             }
-            Set<String> managerBizplayIds = managerDtos.stream()
-                    .map(ManagerDto::getBizplayId)
+            Set<String> managerLoginIds = managerDtos.stream()
+                    .map(ManagerDto::getLoginId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
-            List<String> invalidApprovers = leaveRequestDTO.getApproverBizplayId().stream()
-                    .filter(id -> !managerBizplayIds.contains(id))
+            List<String> invalidApprovers = leaveRequestDTO.getApproverLoginId().stream()
+                    .filter(id -> !managerLoginIds.contains(id))
                     .toList();
             if (!invalidApprovers.isEmpty()) {
                 throw new ForbiddenException("Approvers are not in your manager hierarchy: " + invalidApprovers);
@@ -1059,7 +1082,7 @@ public class LeaveService {
             List<User> orderedApprovers = new ArrayList<>();
             for (ManagerDto managerDto : managerDtos) {
                 approver.stream()
-                        .filter(a -> a.getBizplayId().equals(managerDto.getBizplayId()))
+                        .filter(a -> a.getLoginId().equals(managerDto.getLoginId()))
                         .findFirst()
                         .ifPresent(orderedApprovers::add);
             }
@@ -1082,8 +1105,8 @@ public class LeaveService {
         leave.setCreatedAt(createDate);
         leave.setUpdatedAt(createDate);
 
-        if (leaveRequestDTO.getReferrerBizplayIds() != null && !leaveRequestDTO.getReferrerBizplayIds().isBlank()) {
-            User referrers = userRepository.findByBizplayIdAndOrganization_Id(leaveRequestDTO.getReferrerBizplayIds(), orgId)
+        if (leaveRequestDTO.getReferrerLoginIds() != null && !leaveRequestDTO.getReferrerLoginIds().isBlank()) {
+            User referrers = userRepository.findByLoginIdAndOrganization_Id(leaveRequestDTO.getReferrerLoginIds(), orgId)
                     .orElseThrow(() -> new NotFoundExceptionClass("Referrers not found"));
             leave.setReferrers(referrers);
         } else {
@@ -1117,9 +1140,9 @@ public class LeaveService {
         }
 
         List<User> finalApprovers = leave.getApprover();
-        List<String> requestedApproverIds = leaveRequestDTO.getApproverBizplayId();
+        List<String> requestedApproverIds = leaveRequestDTO.getApproverLoginId();
         List<String> finalApproverIds = finalApprovers.stream()
-                .map(User::getBizplayId)
+                .map(User::getLoginId)
                 .toList();
         List<String> missingApprovers = requestedApproverIds.stream()
                 .filter(id -> !finalApproverIds.contains(id))
@@ -1242,7 +1265,7 @@ public class LeaveService {
                     .filter(e -> e.getValue() == LeaveStatus.ACCEPTED)
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
-                        dto.setBizplayId(e.getKey().getBizplayId());
+                        dto.setLoginId(e.getKey().getLoginId());
                         dto.setDateTime(managerIdToActionDate.getOrDefault(e.getKey().getId(), fallbackApproved));
                         return dto;
                     })
@@ -1252,7 +1275,7 @@ public class LeaveService {
                     .filter(e -> e.getValue() == LeaveStatus.REJECTED)
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
-                        dto.setBizplayId(e.getKey().getBizplayId());
+                        dto.setLoginId(e.getKey().getLoginId());
                         dto.setDateTime(managerIdToActionDate.getOrDefault(e.getKey().getId(), fallbackRejected));
                         return dto;
                     })
@@ -1289,9 +1312,9 @@ public class LeaveService {
                 loadHolidayDates(currentCompany.id()));
     }
 
-    public List<Leave> getLeavesByApprover(String approverBizplayId) {
+    public List<Leave> getLeavesByApprover(String approverLoginId) {
         // Resolve the approver inside the signed-in user's company (login ids repeat across companies)
-        return currentCompany.ownUserByLoginId(approverBizplayId)
+        return currentCompany.ownUserByLoginId(approverLoginId)
                 .map(approver -> leaveRepository.findByApprover_IdAndUser_Organization_Id(approver.getId(),
                         currentCompany.id()))
                 .orElseGet(ArrayList::new);

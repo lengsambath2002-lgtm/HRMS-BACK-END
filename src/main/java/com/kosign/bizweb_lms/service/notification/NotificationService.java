@@ -189,7 +189,7 @@ public class NotificationService {
 
         // Build notification
         Notification.Builder notificationBuilder = Notification.builder()
-                .setTitle(request.getTitle() != null && !request.getTitle().isBlank() ? request.getTitle() : "WeHR")
+                .setTitle(request.getTitle() != null && !request.getTitle().isBlank() ? request.getTitle() : "CO-HR")
                 .setBody(request.getBody());
         
         // Add image only if provided and not empty
@@ -755,6 +755,8 @@ public class NotificationService {
                     UserNotification notification = receiver.getNotification();
                     if (notification == null) return false;
                     
+                    // Check-in / check-out reminders sent to this person
+                    if (notification.getType() != null && notification.getType().startsWith("REMINDER_")) return true;
                     // Include REQUEST, ACCEPTED, and REJECTED status
                     String status = notification.getStatus();
                     if (status == null) return false;

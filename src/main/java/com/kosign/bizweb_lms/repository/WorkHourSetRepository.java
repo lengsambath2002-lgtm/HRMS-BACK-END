@@ -17,7 +17,9 @@ public interface WorkHourSetRepository extends JpaRepository<WorkHourSet, Long> 
     @Query("SELECT DISTINCT w FROM WorkHourSet w LEFT JOIN FETCH w.hourSets WHERE w.orgId = :orgId ORDER BY w.id")
     List<WorkHourSet> findAllWithHourSets(@Param("orgId") String orgId);
 
-    Optional<WorkHourSet> findByOrgIdAndWorkType(String orgId, WorkType workType);
+    /** First kind with this base; a company may now have several kinds per base. */
+    Optional<WorkHourSet> findFirstByOrgIdAndWorkTypeOrderByIdAsc(String orgId, WorkType workType);
+    List<WorkHourSet> findByOrgIdOrderByIdAsc(String orgId);
 
     Optional<WorkHourSet> findByIdAndOrgId(Long id, String orgId);
 

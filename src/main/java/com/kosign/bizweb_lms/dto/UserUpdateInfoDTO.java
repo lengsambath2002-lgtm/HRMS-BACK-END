@@ -14,6 +14,11 @@ import java.util.List;
 @Data
 public class UserUpdateInfoDTO {
     private LocalDate hiredDate;
+    // Basic profile, maintained in HRMS (null = leave unchanged)
+    private String fullName;
+    private String email;
+    private String phone;
+    private String position;
     private Long departmentId;
     private String organizationId;
     private Long contractId;

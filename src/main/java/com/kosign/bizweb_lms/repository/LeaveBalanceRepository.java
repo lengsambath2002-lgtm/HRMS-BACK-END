@@ -15,6 +15,8 @@ import java.util.Optional;
 
 @Repository
 public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long> {
+    long countByLeaveType_Id(String leaveTypeId);
+
     List<LeaveBalance> findByUser(User user);
 
     List<LeaveBalance> findByUserAndYear(User user, int year);
@@ -64,4 +66,6 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
 
     /** Balances of one company's employees for a year. */
     List<LeaveBalance> findByYearAndUser_Organization_Id(Integer year, String orgId);
+
+    java.util.Optional<LeaveBalance> findFirstByYearAndUser_Organization_IdAndValidUntilNotNull(Integer year, String orgId);
 }

@@ -26,5 +26,12 @@ public class InitializeOvertimeBalanceRequest {
     private Double swMonthlyLimitHours;
     @Schema(example = "12")
     private Double nonSwMonthlyLimitHours;
+
+    /** Monthly limit per job type code for this start (optional; missing types use the type's own limit). */
+    private java.util.Map<String, Double> limitsByJobType;
+
+    /** Instead of year/month: the period's first and last day (YYYY-MM-DD). Each month inside it gets its own limit. */
+    private java.time.LocalDate startDate;
+    private java.time.LocalDate endDate;
 }
 

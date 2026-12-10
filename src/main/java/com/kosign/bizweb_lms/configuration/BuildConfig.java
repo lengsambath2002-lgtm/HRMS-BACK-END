@@ -6,11 +6,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
- * Environment-specific configuration: data source, file storage paths, and application base URL.
- * Storage layout: {@code getFolderPath()/storage/image} and {@code getFolderPath()/storage/temporary}.
- * API base URL is used by clients to build absolute URLs (e.g. attachment links); context path is in application.properties.
+ * Data source and storage folder names. Per-environment values (public URL, web app URL, storage
+ * root) are in {@link AppProperties}. Storage layout: {@code <storage root>/storage/image} and
+ * {@code <storage root>/storage/temporary}.
  */
 @Configuration
 public class BuildConfig {
@@ -23,14 +26,6 @@ public class BuildConfig {
 
     /** Storage root name (storage/image, storage/temporary). */
     public static final String STORAGE          = "storage";
-
-    public enum Env {
-        Local,
-        Dev,
-        Real
-    }
-
-    public static final Env mode = Env.Dev;
 
     /** Data source from configuration only. */
     @Bean
@@ -51,54 +46,42 @@ public class BuildConfig {
         dataSourceBuilder.url(url);
         dataSourceBuilder.username(username);
         dataSourceBuilder.password(password);
-        return dataSourceBuilder.build();
+        DataSource dataSource = dataSourceBuilder.build();
+        renameLegacyColumns(dataSource);
+        return dataSource;
     }
 
     /**
-     * Root folder path for file storage (based on environment mode).
-     * Same root for all uploads (e.g. Announcement); only the subfolder differs:
-     * <ul>
-     *   <li>Attachments (non-image files): {@code getFolderPath()/storage/temporary} ({@link #TEMPORARY})</li>
-     *   <li>Images: {@code getFolderPath()/storage/image} ({@link #IMAGE})</li>
-     * </ul>
+     * One-time, idempotent schema rename for databases created by older versions: the login ID column
+     * used to be called bizplay_id. It runs here, before Hibernate's ddl-auto=update, so Hibernate finds
+     * the renamed column (with its data) instead of adding a new, empty login_id column.
      */
-    public static String getFolderPath(){
-         switch (mode){
-            case Local -> {
-                return "D://wehrms";
-            }
-            case Dev -> {
-                return "/Users/admin/bizweb";
-            }
-            case Real -> {
-                return "/home/b2b/wehrm/wehrm-story";
-            }
-             default -> {
-                 return "";
-             }
-         }
-    }
-
-    /**
-     * Application base URL (no trailing path). Used to build absolute attachment URLs;
-     * combine with {@code server.servlet.context-path} and {@code /files/{filename}} for the full file URL.
-     */
-    public static String baseUrl() {
-        switch (mode){
-            case Local -> {
-                return "http://localhost:8088/";
-            }
-            case Dev -> {
-                return "https://wehr.kosign.dev/";
-            }
-            case Real -> {
-                return "https://www.kosign.com.kh/wehrm/";
-            }
-            default -> {
-                return "";
-            }
+    private static void renameLegacyColumns(DataSource dataSource) {
+        String sql = """
+                DO $$
+                DECLARE t text;
+                BEGIN
+                  FOREACH t IN ARRAY ARRAY['users', 'overtime_balance'] LOOP
+                    IF EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = current_schema() AND table_name = t AND column_name = 'bizplay_id')
+                       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = current_schema() AND table_name = t AND column_name = 'login_id') THEN
+                      EXECUTE format('ALTER TABLE %I RENAME COLUMN bizplay_id TO login_id', t);
+                    END IF;
+                  END LOOP;
+                  -- Job types used to be a fixed SW / NON_SW list; companies now define their own codes.
+                  ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_job_type_check;
+                  ALTER TABLE IF EXISTS overtime_balance DROP CONSTRAINT IF EXISTS overtime_balance_job_type_check;
+                  -- A company may now name several kinds of schedule on the same base (full time / part time).
+                  ALTER TABLE IF EXISTS work_hour_set DROP CONSTRAINT IF EXISTS uk5iaww4v0lid09hr9wg5ex69ju;
+                  -- Kinds may now be based on FLEXIBLE too; the old check allowed only FULL_TIME / PART_TIME.
+                  ALTER TABLE IF EXISTS work_hour_set DROP CONSTRAINT IF EXISTS work_hour_set_work_type_check;
+                END $$;
+                """;
+        try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
+            st.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not rename bizplay_id columns to login_id: " + e.getMessage(), e);
         }
     }
 }
-
-

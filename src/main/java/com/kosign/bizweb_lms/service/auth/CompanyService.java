@@ -5,7 +5,6 @@ import com.kosign.bizweb_lms.tenant.CompanySettings;
 import com.kosign.bizweb_lms.exception.AuthException;
 import com.kosign.bizweb_lms.model.*;
 import com.kosign.bizweb_lms.model.auth.AuthAccount;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.model.status.MultiDevice;
 import com.kosign.bizweb_lms.model.status.Role;
 import com.kosign.bizweb_lms.repository.*;
@@ -63,8 +62,6 @@ public class CompanyService {
     private final CompanyRoleRepository roleRepository;
     private final SecureRandom random = new SecureRandom();
 
-    @Value("${app.default-work-hour-id:3}")
-    private Long defaultWorkHourId;
 
     // ------------------------------------------------------------ registration
 
@@ -102,6 +99,26 @@ public class CompanyService {
         // Check the code last so a typo elsewhere does not burn it.
         authService.verifyCode(adminEmail, SIGNUP_SCOPE, code);
 
+        Organization company = createCompanyWithAdmin(companyName, companyPhone, companyAddress,
+                adminId, adminName, adminEmail, adminPhone, password, false);
+        notifyPlatformAdmins(company, adminName);
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("companyName", company.getName());
+        m.put("companyCode", company.getCode());
+        m.put("status", company.getStatus());
+        m.put("userId", adminId);
+        return m;
+    }
+
+    /**
+     * Creates a company (waiting for platform approval) with its "General" department and its first HR admin.
+     *
+     * @param temporaryPassword true: the admin must choose a new password at first sign-in
+     */
+    Organization createCompanyWithAdmin(String companyName, String companyPhone, String companyAddress,
+                                                String adminId, String adminName, String adminEmail,
+                                                String adminPhone, String password, boolean temporaryPassword) {
         Organization company = new Organization();
         company.setId(newOrganizationId());
         company.setName(companyName);
@@ -120,7 +137,7 @@ public class CompanyService {
         departmentRepository.save(general);
 
         User admin = new User();
-        admin.setBizplayId(adminId);
+        admin.setLoginId(adminId);
         admin.setName(adminName);
         admin.setFullName(adminName);
         admin.setEmail(adminEmail);
@@ -131,7 +148,7 @@ public class CompanyService {
         admin.setActiveStatus("Y");
         admin.setAvailableChecking("N");
         admin.setMultiDevices(MultiDevice.OFF);
-        admin.setJobType(JobType.NON_SW);
+        admin.setJobType("NON_SW"); // the company's starting default job type
         admin.setRoles(new HashSet<>(Set.of(Role.HR_ADMIN)));
         // built-in roles plus the organization roles (Group Admin ... Team Leader)
         roleService.ensureOrganizationRoles(company.getId());
@@ -155,16 +172,10 @@ public class CompanyService {
         account.setPasswordHash(passwordEncoder.encode(password));
         account.setEnabled(true);
         account.setRequestStatus(AuthAccount.STATUS_APPROVED);
+        account.setMustChangePassword(temporaryPassword);
+
         accountRepository.save(account);
-
-        notifyPlatformAdmins(company, adminName);
-
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("companyName", company.getName());
-        m.put("companyCode", company.getCode());
-        m.put("status", company.getStatus());
-        m.put("userId", adminId);
-        return m;
+        return company;
     }
 
     // --------------------------------------------------------------- platform
@@ -189,9 +200,9 @@ public class CompanyService {
         company.setApprovedAt(LocalDateTime.now());
         company.setRejectReason(null);
         organizationRepository.save(company);
-        mailCompanyAdmins(company, "Your company is approved on WEHR",
+        mailCompanyAdmins(company, "Your company is approved on CO-HR",
                 "Good news: " + company.getName() + " has been approved.\n\n"
-                        + "You can now sign in to WEHR with your ID and password.\n"
+                        + "You can now sign in to CO-HR with your ID and password.\n"
                         + "Share this company code with your employees so they can sign up: " + company.getCode() + "\n");
         return toCompanyView(company);
     }
@@ -206,7 +217,7 @@ public class CompanyService {
         company.setStatus(Organization.STATUS_REJECTED);
         company.setRejectReason(trim(reason));
         organizationRepository.save(company);
-        mailCompanyAdmins(company, "Your WEHR company registration",
+        mailCompanyAdmins(company, "Your CO-HR company registration",
                 "Your registration for " + company.getName() + " was not approved."
                         + (isBlank(reason) ? "" : "\nReason: " + reason.trim()) + "\n");
         return toCompanyView(company);
@@ -264,8 +275,8 @@ public class CompanyService {
         company.setStatus(Organization.STATUS_SUSPENDED);
         company.setRejectReason(trim(reason));
         organizationRepository.save(company);
-        mailCompanyAdmins(company, "Your WEHR access is suspended",
-                "WEHR access for " + company.getName() + " has been suspended."
+        mailCompanyAdmins(company, "Your CO-HR access is suspended",
+                "CO-HR access for " + company.getName() + " has been suspended."
                         + (isBlank(reason) ? "" : "\nReason: " + reason.trim()) + "\nContact support for help.\n");
         return toCompanyView(company);
     }
@@ -280,8 +291,8 @@ public class CompanyService {
         company.setStatus(Organization.STATUS_ACTIVE);
         company.setRejectReason(null);
         organizationRepository.save(company);
-        mailCompanyAdmins(company, "Your WEHR access is restored",
-                "WEHR access for " + company.getName() + " has been restored. You can sign in again.\n");
+        mailCompanyAdmins(company, "Your CO-HR access is restored",
+                "CO-HR access for " + company.getName() + " has been restored. You can sign in again.\n");
         return toCompanyView(company);
     }
 
@@ -378,7 +389,7 @@ public class CompanyService {
         m.put("approvedAt", o.getApprovedAt());
         m.put("employeeCount", userRepository.countByOrganization_Id(o.getId()));
         accountRepository.findByOrgId(o.getId()).stream()
-                .filter(a -> userRepository.findByBizplayIdAndOrganization_Id(a.getUserId(), o.getId())
+                .filter(a -> userRepository.findByLoginIdAndOrganization_Id(a.getUserId(), o.getId())
                         .map(u -> u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN)).orElse(false))
                 .findFirst()
                 .ifPresent(a -> {
@@ -394,10 +405,10 @@ public class CompanyService {
             if (isBlank(pa.getEmail())) continue;
             try {
                 emailService.sendEmail(pa.getEmail(), "New company registration: " + company.getName(),
-                        "A new company is waiting for approval on WEHR.\n\n"
+                        "A new company is waiting for approval on CO-HR.\n\n"
                                 + "Company: " + company.getName() + "\n"
                                 + "Admin: " + adminName + " <" + company.getContactEmail() + ">\n\n"
-                                + "Review it in WEHR under Companies.\n");
+                                + "Review it in CO-HR under Organizations.\n");
             } catch (Exception e) {
                 log.warn("Could not notify platform admin {} about company {}: {}", pa.getUserId(), company.getId(), e.getMessage());
             }

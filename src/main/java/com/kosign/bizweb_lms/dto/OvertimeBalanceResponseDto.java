@@ -1,6 +1,5 @@
 package com.kosign.bizweb_lms.dto;
 
-import com.kosign.bizweb_lms.model.status.JobType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -24,11 +23,11 @@ public class OvertimeBalanceResponseDto {
     @Schema(description = "User ID", example = "156")
     private Long userId;
     
-    @Schema(description = "User's bizplay ID", example = "sambath")
-    private String bizplayId;
+    @Schema(description = "User's login ID", example = "sambath")
+    private String loginId;
     
-    @Schema(description = "Job type (SW or NON_SW)", example = "NON_SW")
-    private JobType jobType;
+    @Schema(description = "Job type (code of one of the company job types)", example = "NON_SW")
+    private String jobType;
     
     @Schema(description = "Year", example = "2026")
     private Integer year;
@@ -56,4 +55,11 @@ public class OvertimeBalanceResponseDto {
     
     @Schema(description = "Formatted remaining hours (hours and minutes), e.g. \"7 hours 0 minutes\"", example = "7 hours 0 minutes")
     private String remainingHoursFormatted;
+
+    /** Person's name, for tables. */
+    private String fullName;
+
+    /** Days of the month the record is valid (null = the whole month). */
+    private java.time.LocalDate validFrom;
+    private java.time.LocalDate validUntil;
 }

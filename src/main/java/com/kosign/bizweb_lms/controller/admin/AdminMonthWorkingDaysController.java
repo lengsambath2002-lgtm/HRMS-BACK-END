@@ -19,6 +19,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Admin - Month Working Days", description = "Manage number of working days per month for salary/overtime calculations")
 public class AdminMonthWorkingDaysController {
+    private final com.kosign.bizweb_lms.service.role.RoleService roleService;
 
     private final MonthWorkingDaysService monthWorkingDaysService;
 
@@ -55,6 +56,7 @@ public class AdminMonthWorkingDaysController {
             @PathVariable int year,
             @PathVariable int month,
             @RequestParam("workingDays") int workingDays) {
+        roleService.requirePermission("overtime.policy");
         try {
             MonthWorkingDaysDto dto = monthWorkingDaysService.createOrUpdate(year, month, workingDays);
             return ResponseEntity.ok(new ApiResponse<>(
@@ -72,6 +74,7 @@ public class AdminMonthWorkingDaysController {
     )
     public ResponseEntity<ApiResponse<List<MonthWorkingDaysDto>>> createOrUpdateBatch(
             @RequestBody MonthWorkingDaysBatchRequestDto request) {
+        roleService.requirePermission("overtime.policy");
         try {
             if (request.getYear() == null) {
                 return ResponseEntity.badRequest().body(new ApiResponse<>(
@@ -89,6 +92,7 @@ public class AdminMonthWorkingDaysController {
     @DeleteMapping("/year/{year}/month/{month}")
     @Operation(summary = "Delete", description = "Remove working days configuration for a month (reverts to default 22)")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable int year, @PathVariable int month) {
+        roleService.requirePermission("overtime.policy");
         monthWorkingDaysService.delete(year, month);
         return ResponseEntity.ok(new ApiResponse<>(
                 true, HttpStatus.OK.value(), "Deleted", null, LocalDateTime.now()));

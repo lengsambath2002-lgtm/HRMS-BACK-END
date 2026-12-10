@@ -21,12 +21,14 @@ import java.util.Map;
 @RequestMapping("/admin/leave_balance")
 @RequiredArgsConstructor
 public class LeaveBalanceController {
+    private final com.kosign.bizweb_lms.service.role.RoleService roleService;
 
     private final LeaveBalanceService leaveBalanceService;
 
     @PostMapping("/assign/leave_type/{userId}")
     @Operation(summary = "Assign leave type to user", description = "Assigns leave balance types and default values to a specific user")
     public ResponseEntity<?> assignLeaveTypeByUserId(@PathVariable("userId") Long userId, @RequestBody Map<String, Double> leaveTypeDefaults){
+        roleService.requirePermission("leave.policy");
         try {
             leaveBalanceService.assignLeaveBalanceToUser(userId,leaveTypeDefaults);
             return ResponseEntity.ok(new ApiResponse<>(
@@ -135,6 +137,7 @@ public class LeaveBalanceController {
     @PostMapping("/initialize/leave_type")
     @Operation(summary = "Initialize leave types", description = "Initializes default leave types in the system")
     public ResponseEntity<ApiResponse<Void>> initialLeaveType() {
+        roleService.requirePermission("leave.policy");
         try {
             leaveBalanceService.initializeLeaveTypes();
             return ResponseEntity.ok(new ApiResponse<>(
@@ -157,9 +160,29 @@ public class LeaveBalanceController {
             ));
         }
     }
+    @PostMapping("/initialize/period")
+    @Operation(summary = "Generate leave balances for a period", description = "{ startDate, endDate } (YYYY-MM-DD, same year). Days can be used inside the period and expire after the end date.")
+    public ResponseEntity<ApiResponse<Integer>> initialLeavePeriod(@RequestBody java.util.Map<String, String> body) {
+        roleService.requirePermission("leave.policy");
+        java.time.LocalDate from, until;
+        try {
+            from = java.time.LocalDate.parse(body.getOrDefault("startDate", ""));
+            until = java.time.LocalDate.parse(body.getOrDefault("endDate", ""));
+        } catch (Exception e) {
+            throw new com.kosign.bizweb_lms.exception.AuthException(HttpStatus.BAD_REQUEST, "Choose a start date and an expiry date.");
+        }
+        try {
+            int n = leaveBalanceService.initialLeaveBalancePeriod(from, until);
+            return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), "Leave balances generated.", n, LocalDateTime.now()));
+        } catch (IllegalArgumentException e) {
+            throw new com.kosign.bizweb_lms.exception.AuthException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
     @PostMapping("/initialize/leave_balance/{year}")
     @Operation(summary = "Initialize leave balance by year", description = "Initializes leave balances for all users for a specific year")
     public ResponseEntity<ApiResponse<Void>> initialLeaveBalance(@PathVariable int year) {
+        roleService.requirePermission("leave.policy");
         try {
             leaveBalanceService.initialLeaveBalance(year);
             return ResponseEntity.ok(new ApiResponse<>(
@@ -189,6 +212,7 @@ public class LeaveBalanceController {
             @PathVariable Long userId,
             @RequestBody UserUpdateInfoDTO updateDTO
             ) {
+        roleService.requirePermission("leave.policy");
 
         try {
             // Process update and get response
@@ -224,13 +248,14 @@ public class LeaveBalanceController {
     }
 
     @PutMapping("/update/annual_leave_balance")
-    @Operation(summary = "Update annual leave balance for multiple users", description = "Updates annual leave balance for users by their bizplay IDs and returns detailed leave balance information")
+    @Operation(summary = "Update annual leave balance for multiple users", description = "Updates annual leave balance for users by their login IDs and returns detailed leave balance information")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> updateAnnualLeaveBalance(
-            @RequestParam("bizplay_id") List<String> bizplayId,
+            @RequestParam("login_id") List<String> loginId,
             @RequestParam("annual_leave_balance") Double annualLeaveBalance
     ) {
+        roleService.requirePermission("leave.policy");
         try {
-            List<Map<String, Object>> updatedUserDetails = leaveBalanceService.updateAnnualLeaveBalance(bizplayId, annualLeaveBalance);
+            List<Map<String, Object>> updatedUserDetails = leaveBalanceService.updateAnnualLeaveBalance(loginId, annualLeaveBalance);
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -258,6 +283,7 @@ public class LeaveBalanceController {
     public ResponseEntity<ApiResponse<?>> deleteLeaveBalance(
             @RequestParam("year") int year
     ) throws Exception {
+        roleService.requirePermission("leave.policy");
         leaveBalanceService.removeLeaveBalance(year);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
@@ -278,6 +304,7 @@ public class LeaveBalanceController {
             @PathVariable("userId") Long userId,
             @RequestBody UpdateLeaveBalanceRequest request
     ) {
+        roleService.requirePermission("leave.policy");
         try {
             if (request.getLeaveTypeBalances() == null || request.getLeaveTypeBalances().isEmpty()) {
                 return ResponseEntity.badRequest().body(new ApiResponse<>(

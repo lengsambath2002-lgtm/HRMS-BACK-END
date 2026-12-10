@@ -187,7 +187,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     @Query(value = """
             --[ADMIN] Attendance Management Summary Page
             SELECT
-                B.BIZPLAY_ID, B.INTERNAL_ID,DepartmentName, B.FULL_NAME, B.profile_photo
+                B.LOGIN_ID, B.INTERNAL_ID,DepartmentName, B.FULL_NAME, B.profile_photo
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 1 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 5 THEN LATE_IN ELSE 0 END )::TEXT AS TOT_LATE1_5 --1~5 min
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 1 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 5 THEN LATE_TIME::interval ELSE '00:00:00'::interval END )::TEXT AS TOT_LATE_TIME1_5 --1~5 min
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 5 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 15 THEN LATE_IN ELSE 0 END )::TEXT AS TOT_LATE5_15 --5~15 minute
@@ -218,22 +218,22 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                    , 2) AS TOT_PENALTY
             FROM(
                         SELECT
-                            A."date", A.BIZPLAY_ID, A.INTERNAL_ID,DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
+                            A."date", A.LOGIN_ID, A.INTERNAL_ID,DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
                             CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                             CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                             A.START_WORK_TIME, A.END_WORK_TIME,
-                        CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                        CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                        CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                        CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                         CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                         CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                        CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR  A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00' ELSE (A.CHECKIN::TIME - A.START_WORK_TIME::TIME) END AS LATE_TIME,
+                        CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR  A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00' ELSE (A.CHECKIN::TIME - A.START_WORK_TIME::TIME) END AS LATE_TIME,
                         CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR  A.CHECKOUT< '13:00:00')  OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'  ELSE (A.END_WORK_TIME::TIME - A.CHECKOUT::TIME) END AS EARLY_OUT_TIME,
                         case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE 'WEEKDAY' END end end AS DAY_IS
                             FROM(
                                     SELECT
-                                        A."date", U.BIZPLAY_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
-                                        CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                                        CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                                        A."date", U.LOGIN_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
+                                        CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                                        CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                                         MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                                         MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                                         (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -274,31 +274,31 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                             WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID
                               AND U.ACTIVE_STATUS = 'Y'
                               AND (
-                                    :BIZPLAY_ID IS NULL
-                                    OR U.BIZPLAY_ID IN (:BIZPLAY_ID)
+                                    :LOGIN_ID IS NULL
+                                    OR U.LOGIN_ID IN (:LOGIN_ID)
                                 )
                               AND (
                                 :DEPARTMENT_CODE IS NULL
                                     OR :DEPARTMENT_CODE = ''
                                     OR D.DEPARTMENT_CODE ILIKE CONCAT('%', :DEPARTMENT_CODE, '%')
                                 )
-                            GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID) A
+                            GROUP BY U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID) A
                 ) B
             --WHERE  B.FULL_NAME ILIKE '%' || :SEARCHWORD || '%' -- when search
-            GROUP BY B.BIZPLAY_ID,B.INTERNAL_ID,DepartmentName,B.FULL_NAME, B.PROFILE_PHOTO ORDER BY DepartmentName, B.INTERNAL_ID;
+            GROUP BY B.LOGIN_ID,B.INTERNAL_ID,DepartmentName,B.FULL_NAME, B.PROFILE_PHOTO ORDER BY DepartmentName, B.INTERNAL_ID;
             """, nativeQuery = true)
     List<AttendanceLedgerProjection> findByUserOrganizationAndDateBetweenWithScansAndDepartmentByHR(
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
             @Param("DEPARTMENT_CODE") String dvsn_CD,
-            @Param("BIZPLAY_ID") List<String> bizPlayId
+            @Param("LOGIN_ID") List<String> loginId
     );
 
     @Query(value = """
             ------[Manager] Attendance Management Summary Page
             SELECT
-                B.BIZPLAY_ID, B.INTERNAL_ID, DepartmentName, B.FULL_NAME, B.profile_photo
+                B.LOGIN_ID, B.INTERNAL_ID, DepartmentName, B.FULL_NAME, B.profile_photo
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 1 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 5 THEN LATE_IN ELSE 0 END )::TEXT AS TOT_LATE1_5 --1~5 min
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 1 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 5 THEN LATE_TIME::interval ELSE '00:00:00'::interval END )::TEXT AS TOT_LATE_TIME1_5 --1~5 min
                  , SUM( CASE WHEN  (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) > 5 AND (EXTRACT(EPOCH FROM LATE_TIME::interval) / 60) < 15 THEN LATE_IN ELSE 0 END )::TEXT AS TOT_LATE5_15 --5~15 minute
@@ -329,22 +329,22 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                    , 2) AS TOT_PENALTY
             FROM(
                         SELECT
-                            A."date", A.BIZPLAY_ID, A.INTERNAL_ID, A.NAME AS DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
+                            A."date", A.LOGIN_ID, A.INTERNAL_ID, A.NAME AS DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
                             CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                             CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                             A.START_WORK_TIME, A.END_WORK_TIME,
-                        CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                        CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                        CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                        CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                         CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                         CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                        CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR  A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00' ELSE (A.CHECKIN::TIME - A.START_WORK_TIME::TIME) END AS LATE_TIME,
+                        CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR  A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00' ELSE (A.CHECKIN::TIME - A.START_WORK_TIME::TIME) END AS LATE_TIME,
                         CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR  A.CHECKOUT< '13:00:00')  OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'  ELSE (A.END_WORK_TIME::TIME - A.CHECKOUT::TIME) END AS EARLY_OUT_TIME,
                         case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE 'WEEKDAY' END end end AS DAY_IS
                             FROM(
                                     SELECT
-                                        A."date", U.BIZPLAY_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
-                                        CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                                        CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                                        A."date", U.LOGIN_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
+                                        CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                                        CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                                         MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                                         MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                                         (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -385,10 +385,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                             WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID
                               AND U.ACTIVE_STATUS = 'Y'
                               AND U.DEPARTMENT_ID =:DEPARTMENT_ID --(when select department name get department cd input here)
-                            GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID) A
+                            GROUP BY U.LOGIN_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID) A
                 ) B
             --WHERE  B.FULL_NAME ILIKE '%' || :SEARCHWORD || '%' -- when search
-            GROUP BY B.BIZPLAY_ID,B.INTERNAL_ID,DepartmentName, B.FULL_NAME, B.PROFILE_PHOTO ORDER BY B.INTERNAL_ID;
+            GROUP BY B.LOGIN_ID,B.INTERNAL_ID,DepartmentName, B.FULL_NAME, B.PROFILE_PHOTO ORDER BY B.INTERNAL_ID;
             """, nativeQuery = true)
     List<AttendanceLedgerProjection> findByUserOrganizationAndDateBetweenWithScansAndDepartmentByMG(
             @Param("ST_DT") LocalDate startDate,
@@ -401,15 +401,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             ------[ADMIN/MANAGER] Attendance Management Detail Page
             SELECT * FROM (
             SELECT
-                A.ID, A."date", A.BIZPLAY_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
+                A.ID, A."date", A.LOGIN_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME, A.PROFILE_PHOTO,
                 CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                 CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                 A.START_WORK_TIME, A.END_WORK_TIME,
-                CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                 CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                 CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
+                CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
                 CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR A.CHECKOUT < '13:00:00') OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.END_WORK_TIME::time - A.CHECKOUT::time), '00:00:00')::time END AS EARLY_OUT_TIME,
                 -- case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD')) ELSE 'WEEKDAY' END end end AS DAY_IS
                 CASE
@@ -428,9 +428,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                 CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE '' END AS HOLIDAYS
                     FROM(
                             SELECT
-                                A.ID, A."date", U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
-                                CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                                CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                                A.ID, A."date", U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
+                                CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                                CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                                 MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                                 MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                                 (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -468,9 +468,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     FROM USERS U LEFT JOIN ATTENDANCES A ON U.ID = A.USER_ID
                                  LEFT JOIN ATTENDANCE_SCANS A2 ON A.ID = A2.ATTENDANCE_ID
                                  LEFT JOIN DEPARTMENT D ON U.DEPARTMENT_ID = D.ID
-                    WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID AND U.BIZPLAY_ID =:USER_ID
+                    WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID AND U.LOGIN_ID =:USER_ID
                     -- AND U.DEPARTMENT_ID =:DEPARTMENT_ID --(when select department name get department cd input here)
-                    GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID,A.ID ORDER BY A.DATE DESC) A
+                    GROUP BY U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,U.PROFILE_PHOTO,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID,A.ID ORDER BY A.DATE DESC) A
             ) B
             WHERE (CAST(:FILTER AS TEXT) IS NULL OR :FILTER = ''
                 OR (:FILTER LIKE '%LT15%'      AND B.LATE_IN = 1 AND EXTRACT(EPOCH FROM B.LATE_TIME::interval) / 60 < 15)
@@ -486,7 +486,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
-            @Param("USER_ID") String bizplayId,
+            @Param("USER_ID") String loginId,
             @Param("FILTER") String filter
     );
 
@@ -494,15 +494,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             ------[Overall] Attendance Management Detail Page
             SELECT * FROM (
             SELECT
-                A."date", A.BIZPLAY_ID, A.INTERNAL_ID,
+                A."date", A.LOGIN_ID, A.INTERNAL_ID,
                 CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                 CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                 A.START_WORK_TIME, A.END_WORK_TIME,
-                CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                 CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                 CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
+                CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
                 CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR A.CHECKOUT < '13:00:00') OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.END_WORK_TIME::time - A.CHECKOUT::time), '00:00:00')::time END AS EARLY_OUT_TIME,
                 -- case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD')) ELSE 'WEEKDAY' END end end AS DAY_IS
                 CASE WHEN EXCLUDE_DATE = 1 THEN CONCAT('[Exception Day] ', A.EXCLUDE_DATE_REASON)
@@ -519,9 +519,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                 CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE '' END AS HOLIDAYS
             FROM(
                     SELECT
-                        A."date", U.BIZPLAY_ID, U.INTERNAL_ID,
-                        CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                        CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                        A."date", U.LOGIN_ID, U.INTERNAL_ID,
+                        CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                        CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                         MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                         MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                         (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -558,9 +558,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                         (select reason from ATT_EXCEPT t where USER_ID=U.ID and A."date" between t.START_DATE and t.END_DATE) as EXCLUDE_DATE_REASON
                     FROM USERS U LEFT JOIN ATTENDANCES A ON U.ID = A.USER_ID
                                  LEFT JOIN ATTENDANCE_SCANS A2 ON A.ID = A2.ATTENDANCE_ID
-                    WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID AND U.BIZPLAY_ID =:USER_ID
+                    WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID AND U.LOGIN_ID =:USER_ID
                     -- AND U.DEPARTMENT_ID =:DEPARTMENT_ID --(when select department name get department cd input here)
-                    GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID, A."date",START_WORK_TIME,END_WORK_TIME ,U.ID ORDER BY A.DATE DESC) A
+                    GROUP BY U.LOGIN_ID, U.INTERNAL_ID, A."date",START_WORK_TIME,END_WORK_TIME ,U.ID ORDER BY A.DATE DESC) A
             ) B
             WHERE (CAST(:FILTER AS TEXT) IS NULL OR :FILTER = ''
                 OR (:FILTER LIKE '%LT15%'      AND B.LATE_IN = 1 AND EXTRACT(EPOCH FROM B.LATE_TIME::interval) / 60 < 15)
@@ -576,7 +576,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
-            @Param("USER_ID") String bizplayId,
+            @Param("USER_ID") String loginId,
             @Param("FILTER") String filter
     );
 
@@ -584,15 +584,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                 ------[ADMIN] Attendance Management Detail Page
                 SELECT * FROM (
                 SELECT
-                    A."date", A.BIZPLAY_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME,
+                    A."date", A.LOGIN_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME,
                     CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                     CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                     A.START_WORK_TIME, A.END_WORK_TIME,
-                    CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                    CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                    CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                    CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                     CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                     CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                    CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
+                    CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
                     CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR A.CHECKOUT < '13:00:00') OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.END_WORK_TIME::time - A.CHECKOUT::time), '00:00:00')::time END AS EARLY_OUT_TIME,
                     -- case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD')) ELSE 'WEEKDAY' END end end AS DAY_IS
                     CASE
@@ -611,9 +611,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE '' END AS HOLIDAYS
                 FROM(
                         SELECT
-                            A."date", U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
-                            CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                            CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                            A."date", U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
+                            CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                            CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                             MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                             MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                             (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -654,8 +654,8 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                         WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID
                       AND U.ACTIVE_STATUS = 'Y'
                       AND (
-                            :BIZPLAY_ID IS NULL
-                            OR U.BIZPLAY_ID IN (:BIZPLAY_ID)
+                            :LOGIN_ID IS NULL
+                            OR U.LOGIN_ID IN (:LOGIN_ID)
                         )
                       AND (
                         :DEPARTMENT_CODE IS NULL
@@ -663,7 +663,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                             OR D.DEPARTMENT_CODE ILIKE CONCAT('%', :DEPARTMENT_CODE, '%')
                         )
                         -- AND U.DEPARTMENT_ID =:DEPARTMENT_ID --(when select department name get department cd input here)
-                        GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,A."date",START_WORK_TIME,END_WORK_TIME,U.ID ORDER BY D.NAME, U.INTERNAL_ID, A.DATE DESC) A
+                        GROUP BY U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,A."date",START_WORK_TIME,END_WORK_TIME,U.ID ORDER BY D.NAME, U.INTERNAL_ID, A.DATE DESC) A
                 ) B
                 WHERE (CAST(:FILTER AS TEXT) IS NULL OR :FILTER = ''
                     OR (:FILTER LIKE '%LT15%'      AND B.LATE_IN = 1 AND EXTRACT(EPOCH FROM B.LATE_TIME::interval) / 60 < 15)
@@ -679,7 +679,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
-            @Param("BIZPLAY_ID") List<String> bizplayId,
+            @Param("LOGIN_ID") List<String> loginId,
             @Param("DEPARTMENT_CODE") String dvsn_CD,
             @Param("FILTER") String filter
     );
@@ -688,15 +688,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                 ------[MG] Attendance Management Detail Page
                 SELECT * FROM (
                 SELECT
-                    A."date", A.BIZPLAY_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME,
+                    A."date", A.LOGIN_ID, A.INTERNAL_ID,A.NAME AS DepartmentName, A.FULL_NAME,
                     CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE A.CHECKIN END AS CHECKIN,
                     CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE A.CHECKOUT END AS CHECKOUT,
                     A.START_WORK_TIME, A.END_WORK_TIME,
-                    CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN < '12:00:00' AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
-                    CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > '12:00:00' )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
+                    CASE WHEN A.CHECKIN IS NOT NULL AND A.CHECKIN > A.START_WORK_TIME + INTERVAL '1 minute' and A.CHECKIN <= GREATEST('12:00:00'::time, A.START_WORK_TIME) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS LATE_IN,
+                    CASE WHEN (A.CHECKIN IS NULL OR (A.CHECKIN IS NOT NULL AND A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) )) AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_IN,
                     CASE WHEN A.CHECKOUT IS NOT NULL AND (A.CHECKOUT > '13:00:00' AND A.CHECKOUT < A.END_WORK_TIME) AND (DAY_IS NOT IN(0,6) ) AND IS_HOLIDAY = 0 and EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS EARLY_OUT,
                     CASE WHEN (A.CHECKOUT IS NULL OR  A.CHECKOUT< '13:00:00') AND (DAY_IS NOT IN(0,6)) AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0 THEN 1 ELSE 0 END AS MISS_OUT,
-                    CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > '12:00:00' OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
+                    CASE WHEN A.CHECKIN <= A.START_WORK_TIME + INTERVAL '1 minute' OR A.CHECKIN > GREATEST('12:00:00'::time, A.START_WORK_TIME) OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.CHECKIN::time - A.START_WORK_TIME::time),'00:00:00')::time END AS LATE_TIME,
                     CASE WHEN (A.CHECKOUT >= A.END_WORK_TIME OR A.CHECKOUT < '13:00:00') OR (DAY_IS IN(0,6)) OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_PM_LEAVE = 1 THEN '00:00:00'::time ELSE COALESCE((A.END_WORK_TIME::time - A.CHECKOUT::time), '00:00:00')::time END AS EARLY_OUT_TIME,
                     -- case when EXCLUDE_DATE = 1 then a.EXCLUDE_DATE_REASON else CASE WHEN DAY_IS IN(0,6) THEN 'WEEKEND' ELSE CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD')) ELSE 'WEEKDAY' END end end AS DAY_IS
                     CASE
@@ -715,9 +715,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     CASE WHEN IS_HOLIDAY=1 THEN (SELECT NAME FROM PUBLIC_HOLIDAYS WHERE DATE = TO_CHAR(A."date",'YYYY-MM-DD') AND ORG_ID = :ORG_ID LIMIT 1) ELSE '' END AS HOLIDAYS
                 FROM(
                         SELECT
-                            A."date", U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
-                            CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id ) AS TIME) AS START_WORK_TIME,
-                            CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS   WHERE ID = A.seting_hours_id ) AS TIME)  AS END_WORK_TIME,
+                            A."date", U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
+                            CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                            CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME)  AS END_WORK_TIME,
                             MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                             MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                             (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -759,11 +759,11 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                       AND U.ACTIVE_STATUS = 'Y'
                       AND U.DEPARTMENT_ID =:DEPARTMENT_ID
                       AND (
-                            :BIZPLAY_ID IS NULL
-                            OR U.BIZPLAY_ID IN (:BIZPLAY_ID)
+                            :LOGIN_ID IS NULL
+                            OR U.LOGIN_ID IN (:LOGIN_ID)
                       )
                         -- AND U.DEPARTMENT_ID =:DEPARTMENT_ID --(when select department name get department cd input here)
-                        GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID ORDER BY U.INTERNAL_ID, A.DATE DESC) A
+                        GROUP BY U.LOGIN_ID, U.INTERNAL_ID,D.NAME, U.FULL_NAME,A."date",START_WORK_TIME,END_WORK_TIME ,U.ID ORDER BY U.INTERNAL_ID, A.DATE DESC) A
                 ) B
                 WHERE (CAST(:FILTER AS TEXT) IS NULL OR :FILTER = ''
                     OR (:FILTER LIKE '%LT15%'      AND B.LATE_IN = 1 AND EXTRACT(EPOCH FROM B.LATE_TIME::interval) / 60 < 15)
@@ -780,7 +780,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
             @Param("DEPARTMENT_ID") Long departmentId,
-            @Param("BIZPLAY_ID") List<String> bizplayId,
+            @Param("LOGIN_ID") List<String> loginId,
             @Param("FILTER") String filter
     );
 
@@ -792,9 +792,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     DAILY_BASE AS (
                         SELECT
-                            A."date", U.BIZPLAY_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
-                            CAST((SELECT TO_CHAR(START_WORK_TIME::time, 'HH24:MI') FROM SETING_HOURS WHERE ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
-                            CAST((SELECT TO_CHAR(END_WORK_TIME::time, 'HH24:MI')   FROM SETING_HOURS WHERE ID = A.seting_hours_id) AS TIME) AS END_WORK_TIME,
+                            A."date", U.LOGIN_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
+                            CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
+                            CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS END_WORK_TIME,
                             MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
                             MAX(CASE WHEN A2.SCAN_STATUS = 1 THEN A2.SCAN_TIME END)::TIME AS CHECKOUT,
                             (CASE WHEN EXISTS (SELECT 1 FROM LEAVE L WHERE L.USER_ID = U.ID AND L.STATUS = 'ACCEPTED' AND A."date" BETWEEN L.START_DATE AND L.END_DATE) THEN 1 ELSE 0 END) AS IS_LEAVE,
@@ -824,8 +824,8 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                  LEFT JOIN DEPARTMENT        D ON U.DEPARTMENT_ID = D.ID
                         WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID
                           AND U.ACTIVE_STATUS = 'Y'
-                          AND U.BIZPLAY_ID = :BIZPLAY_ID
-                        GROUP BY U.BIZPLAY_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
+                          AND U.LOGIN_ID = :LOGIN_ID
+                        GROUP BY U.LOGIN_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
                                  A."date", START_WORK_TIME, END_WORK_TIME, U.ID
                     ),
                     
@@ -837,10 +837,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE CHECKIN  END AS CHK_IN,
                                CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE CHECKOUT END AS CHK_OUT,
                                CASE WHEN CHECKIN IS NOT NULL AND CHECKIN > START_WORK_TIME + INTERVAL '1 minute'
-                                   AND CHECKIN < '12:00:00' AND DAY_IS NOT IN (0,6)
+                                   AND CHECKIN <= GREATEST('12:00:00'::time, START_WORK_TIME) AND DAY_IS NOT IN (0,6)
                                    AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0
                                         THEN 1 ELSE 0 END AS LATE_IN,
-                               CASE WHEN (CHECKIN IS NULL OR CHECKIN > '12:00:00')
+                               CASE WHEN (CHECKIN IS NULL OR CHECKIN > GREATEST('12:00:00'::time, START_WORK_TIME))
                                    AND DAY_IS NOT IN (0,6)
                                    AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0
                                         THEN 1 ELSE 0 END AS MISS_IN,
@@ -853,7 +853,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                    AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0
                                         THEN 1 ELSE 0 END AS MISS_OUT,
                                CASE WHEN CHECKIN <= START_WORK_TIME + INTERVAL '1 minute'
-                                   OR CHECKIN > '12:00:00' OR DAY_IS IN (0,6)
+                                   OR CHECKIN > GREATEST('12:00:00'::time, START_WORK_TIME) OR DAY_IS IN (0,6)
                                    OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1
                                         THEN '00:00:00'
                                     ELSE (CHECKIN::TIME - START_WORK_TIME::TIME)::TEXT
@@ -871,7 +871,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     MONTHLY_COUNTS AS (
                         SELECT
-                            BIZPLAY_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
+                            LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
                     
                             -- Late < 15min (grace > 1min already handled by LATE_IN flag)
                             SUM(CASE WHEN LATE_IN = 1
@@ -899,7 +899,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                             SUM(CASE WHEN MISS_IN = 1 AND MISS_OUT = 1 THEN 1 ELSE 0 END) AS CNT_MISS_BOTH
                     
                         FROM FLAGGED
-                        GROUP BY BIZPLAY_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO
+                        GROUP BY LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO
                     ),
                     
                     -- ============================================================
@@ -907,7 +907,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     MONTHLY_PENALTY AS (
                         SELECT
-                            BIZPLAY_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
+                            LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
                             FLOOR(CNT_LT15   / 4.0) * 0.25  AS AL_LT15,
                             FLOOR(CNT_15TO60 / 2.0) * 0.50  AS AL_15TO60,
                             CNT_GT60                * 0.50   AS AL_GT60,
@@ -918,10 +918,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     )
                     
                     -- ============================================================
-                    -- FINAL: BIZPLAY_ID, INTERNAL_ID, YEAR, PENALTY
+                    -- FINAL: LOGIN_ID, INTERNAL_ID, YEAR, PENALTY
                     -- ============================================================
                     SELECT
-                        BIZPLAY_ID,
+                        LOGIN_ID,
                         INTERNAL_ID,
                         DepartmentName,
                         FULL_NAME,
@@ -936,7 +936,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                     + SUM(AL_MISS_BOTH)
                             , 2)                    AS PENALTY
                     FROM MONTHLY_PENALTY
-                    GROUP BY BIZPLAY_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR
+                    GROUP BY LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR
                     ORDER BY DepartmentName, INTERNAL_ID;
                     """,nativeQuery = true
     )
@@ -944,7 +944,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
-            @Param("BIZPLAY_ID") String bizPlayId
+            @Param("LOGIN_ID") String loginId
     );
 
 }

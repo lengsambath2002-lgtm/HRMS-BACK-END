@@ -32,7 +32,7 @@ public class CurrentCompany {
 
     /** Employee with this login ID in the signed-in user's company, if any. */
     public java.util.Optional<User> ownUserByLoginId(String loginId) {
-        return userRepository.findByBizplayIdAndOrganization_Id(loginId, id());
+        return userRepository.findByLoginIdAndOrganization_Id(loginId, id());
     }
 
     /** All employees of the signed-in user's company. */

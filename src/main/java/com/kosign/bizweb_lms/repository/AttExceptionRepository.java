@@ -27,4 +27,7 @@ public interface AttExceptionRepository extends JpaRepository<AttException, Long
   void deleteByUserId(User user);
 
   List<AttException> findByUser(User user);
+
+  /** All exceptions of one company, newest first. */
+  List<AttException> findByUser_Organization_IdOrderByStartDateDescIdDesc(String orgId);
 }

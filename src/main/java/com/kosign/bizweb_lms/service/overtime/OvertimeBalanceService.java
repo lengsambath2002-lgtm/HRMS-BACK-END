@@ -15,7 +15,6 @@ import com.kosign.bizweb_lms.exception.NotFoundExceptionClass;
 import com.kosign.bizweb_lms.model.OvertimeBalance;
 import com.kosign.bizweb_lms.model.Organization;
 import com.kosign.bizweb_lms.model.User;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.repository.OvertimeBalanceRepository;
 import com.kosign.bizweb_lms.repository.OverTimeRequestRepository;
 import com.kosign.bizweb_lms.repository.OrganizationRepository;
@@ -51,8 +50,11 @@ public class OvertimeBalanceService {
     private final UserService userService;
     private final com.kosign.bizweb_lms.tenant.CurrentCompany currentCompany;
 
-    public static double getMonthlyLimitHours(JobType jobType) {
-        return jobType == JobType.NON_SW ? 12.0 : 40.0;
+    private final JobTypeService jobTypes;
+
+    /** The monthly limit of the person's job type in their company. */
+    private double limitFor(User user) {
+        return jobTypes.of(user).getMonthlyLimitHours();
     }
 
     /**
@@ -81,12 +83,12 @@ public class OvertimeBalanceService {
     }
 
     /**
-     * Get overtime balance for a user by bizplayId (admin). Month and year from params.
+     * Get overtime balance for a user by loginId (admin). Month and year from params.
      * Verifies that the user belongs to the logged-in admin's organization.
      */
-    public OvertimeBalanceResponseDto getOvertimeBalanceByBizplayIdAndMonthYear(String bizplayId, int month, int year) {
-        User user = currentCompany.ownUserByLoginId(bizplayId)
-                .orElseThrow(() -> new NotFoundExceptionClass("User not found for bizplayId: " + bizplayId));
+    public OvertimeBalanceResponseDto getOvertimeBalanceByLoginIdAndMonthYear(String loginId, int month, int year) {
+        User user = currentCompany.ownUserByLoginId(loginId)
+                .orElseThrow(() -> new NotFoundExceptionClass("User not found for loginId: " + loginId));
         verifyUserBelongsToAdminOrganization(user);
         return getOvertimeBalanceByUserAndMonthYear(user, month, year);
     }
@@ -101,9 +103,10 @@ public class OvertimeBalanceService {
         }
         
         // Balance record exists, calculate hoursUsed and sessionCount from approved overtime requests
+        // inside the record's period (the whole month unless HR generated a shorter period)
         YearMonth yearMonth = YearMonth.of(year, month);
-        LocalDate firstDayOfMonth = yearMonth.atDay(1);
-        LocalDate lastDayOfMonth = yearMonth.atEndOfMonth();
+        LocalDate firstDayOfMonth = opt.get().getValidFrom() != null ? opt.get().getValidFrom() : yearMonth.atDay(1);
+        LocalDate lastDayOfMonth = opt.get().getValidUntil() != null ? opt.get().getValidUntil() : yearMonth.atEndOfMonth();
         
         // Count approved overtime requests for this month/year
         int sessionCount = overTimeRequestRepository.countOTApprovedStatus(user.getId(), firstDayOfMonth, lastDayOfMonth);
@@ -120,7 +123,7 @@ public class OvertimeBalanceService {
         OvertimeBalance ob = opt.get();
         Long balanceId = ob.getId();
         double limit = ob.getMonthlyLimitHours();
-        JobType jobType = ob.getJobType();
+        String jobType = ob.getJobType();
         
         // Calculate remaining hours
         double remainingHours = Math.max(0.0, limit - hoursUsed);
@@ -132,7 +135,7 @@ public class OvertimeBalanceService {
         return OvertimeBalanceResponseDto.builder()
                 .id(balanceId)
                 .userId(user.getId())
-                .bizplayId(user.getBizplayId())
+                .loginId(user.getLoginId())
                 .jobType(jobType)
                 .year(year)
                 .month(month)
@@ -143,6 +146,9 @@ public class OvertimeBalanceService {
                 .hoursUsedFormatted(hoursUsedFormatted)
                 .remainingHours(remainingHours)
                 .remainingHoursFormatted(remainingHoursFormatted)
+                .fullName(user.getFullName() == null || user.getFullName().isBlank() ? user.getLoginId() : user.getFullName())
+                .validFrom(ob.getValidFrom() != null ? ob.getValidFrom() : yearMonth.atDay(1))
+                .validUntil(ob.getValidUntil() != null ? ob.getValidUntil() : yearMonth.atEndOfMonth())
                 .build();
     }
 
@@ -161,7 +167,7 @@ public class OvertimeBalanceService {
 
     /**
      * Initialize overtime_balance for a year, optionally for a single month, and optionally overriding
-     * the monthly limit hours by job type (SW vs NON_SW).
+     * the monthly limit hours by job type (company job types).
      * Organization is automatically determined from the logged-in admin user.
      *
      * - If request.month is null: create rows for months 1..12
@@ -171,7 +177,9 @@ public class OvertimeBalanceService {
      */
     @Transactional
     public int initializeOvertimeBalance(InitializeOvertimeBalanceRequest request) {
-        if (request == null || request.getYear() == null) {
+        if (request == null) throw new IllegalArgumentException("year is required");
+        if (request.getStartDate() != null || request.getEndDate() != null) return initializePeriod(request);
+        if (request.getYear() == null) {
             throw new IllegalArgumentException("year is required");
         }
         int year = request.getYear();
@@ -180,8 +188,11 @@ public class OvertimeBalanceService {
             throw new IllegalArgumentException("month must be between 1 and 12");
         }
 
-        Double swLimitOverride = request.getSwMonthlyLimitHours();
-        Double nonSwLimitOverride = request.getNonSwMonthlyLimitHours();
+        // Limits chosen for this start, by job type code (the old SW / NON_SW fields still work).
+        Map<String, Double> overrides = new HashMap<>();
+        if (request.getLimitsByJobType() != null) overrides.putAll(request.getLimitsByJobType());
+        if (request.getSwMonthlyLimitHours() != null) overrides.putIfAbsent("SW", request.getSwMonthlyLimitHours());
+        if (request.getNonSwMonthlyLimitHours() != null) overrides.putIfAbsent("NON_SW", request.getNonSwMonthlyLimitHours());
 
         // Get organization from logged-in admin user
         User loggedInUser = userService.getLoggedInUser();
@@ -205,11 +216,11 @@ public class OvertimeBalanceService {
         int endMonth = monthParam != null ? monthParam : 12;
 
         for (User user : users) {
-            JobType jobType = user.getJobType() != null ? user.getJobType() : JobType.SW;
-            double defaultLimit = getMonthlyLimitHours(jobType);
-            double limit = jobType == JobType.NON_SW
-                    ? (nonSwLimitOverride != null ? nonSwLimitOverride : defaultLimit)
-                    : (swLimitOverride != null ? swLimitOverride : defaultLimit);
+            var type = jobTypes.of(user);
+            String jobType = type.getCode();
+            Double override = overrides.get(jobType);
+            if (override != null && override < 0) throw new IllegalArgumentException("Limits cannot be negative.");
+            double limit = override != null ? override : type.getMonthlyLimitHours();
 
             for (int month = startMonth; month <= endMonth; month++) {
                 if (overtimeBalanceRepository.existsByUserAndYearAndMonth(user, year, month)) {
@@ -217,7 +228,7 @@ public class OvertimeBalanceService {
                 }
                 OvertimeBalance ob = OvertimeBalance.builder()
                         .user(user)
-                        .bizplayId(user.getBizplayId())
+                        .loginId(user.getLoginId())
                         .jobType(jobType)
                         .year(year)
                         .month(month)
@@ -239,26 +250,74 @@ public class OvertimeBalanceService {
     }
 
     /**
-     * Update a user's job type by bizplayId. Optionally updates monthly_limit_hours for future
+     * Generate overtime balances for a period: each month the period touches gets its own record with the job
+     * type's monthly limit (or the override), valid only for the days of the month inside the period.
+     * Months already started keep their limit; their dates are set to the period.
+     */
+    private int initializePeriod(InitializeOvertimeBalanceRequest request) {
+        java.time.LocalDate from = request.getStartDate(), until = request.getEndDate();
+        if (from == null || until == null) throw new IllegalArgumentException("Choose both a start date and an end date.");
+        if (until.isBefore(from)) throw new IllegalArgumentException("The end date must be on or after the start date.");
+        if (YearMonth.from(from).plusMonths(23).isBefore(YearMonth.from(until)))
+            throw new IllegalArgumentException("A period can be at most 24 months.");
+
+        Map<String, Double> overrides = new HashMap<>();
+        if (request.getLimitsByJobType() != null) overrides.putAll(request.getLimitsByJobType());
+        String orgId = currentCompany.id();
+        List<User> users = currentCompany.ownUsers();
+        LocalDateTime now = LocalDateTime.now();
+        int created = 0;
+        for (User user : users) {
+            var type = jobTypes.of(user);
+            Double override = overrides.get(type.getCode());
+            if (override != null && override < 0) throw new IllegalArgumentException("Limits cannot be negative.");
+            double limit = override != null ? override : type.getMonthlyLimitHours();
+            for (YearMonth ym = YearMonth.from(from); !ym.isAfter(YearMonth.from(until)); ym = ym.plusMonths(1)) {
+                java.time.LocalDate vf = from.isAfter(ym.atDay(1)) ? from : ym.atDay(1);
+                java.time.LocalDate vu = until.isBefore(ym.atEndOfMonth()) ? until : ym.atEndOfMonth();
+                Optional<OvertimeBalance> existing = overtimeBalanceRepository.findByUserAndYearAndMonth(user, ym.getYear(), ym.getMonthValue());
+                OvertimeBalance ob = existing.orElseGet(() -> OvertimeBalance.builder()
+                        .user(user).loginId(user.getLoginId()).jobType(type.getCode())
+                        .year(0).month(0).monthlyLimitHours(limit).createdAt(now).build());
+                if (existing.isEmpty()) {
+                    ob.setYear(ym.getYear());
+                    ob.setMonth(ym.getMonthValue());
+                    created++;
+                }
+                ob.setValidFrom(vf);
+                ob.setValidUntil(vu);
+                ob.setUpdatedAt(now);
+                overtimeBalanceRepository.save(ob);
+            }
+        }
+        log.info("Generated overtime balances {}..{} org={}: {} new records", from, until, orgId, created);
+        return created;
+    }
+
+    /**
+     * Update a user's job type by loginId. Optionally updates monthly_limit_hours for future
      * overtime_balance rows for that user (current year, months >= current month).
      * Verifies that the user belongs to the logged-in admin's organization.
      */
     @Transactional
-    public User updateJobType(String bizplayId, UpdateJobTypeRequest request) {
-        User user = currentCompany.ownUserByLoginId(bizplayId)
-                .orElseThrow(() -> new NotFoundExceptionClass("User not found for bizplayId: " + bizplayId));
+    public User updateJobType(String loginId, UpdateJobTypeRequest request) {
+        User user = currentCompany.ownUserByLoginId(loginId)
+                .orElseThrow(() -> new NotFoundExceptionClass("User not found for loginId: " + loginId));
         verifyUserBelongsToAdminOrganization(user);
-        JobType newJobType = request.getJobType();
-        if (newJobType == null) {
+        if (request.getJobType() == null) {
             throw new IllegalArgumentException("jobType is required");
         }
+        String orgId = user.getOrganization() == null ? null : user.getOrganization().getId();
+        var type = jobTypes.types(orgId).stream().filter(t -> t.getCode().equals(request.getJobType())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown job type: " + request.getJobType()));
+        String newJobType = type.getCode();
         user.setJobType(newJobType);
         user = userRepository.save(user);
 
         int currentYear = LocalDate.now().getYear();
         int currentMonth = LocalDate.now().getMonthValue();
         List<OvertimeBalance> balances = overtimeBalanceRepository.findByUserAndYear(user, currentYear);
-        double newLimit = getMonthlyLimitHours(newJobType);
+        double newLimit = type.getMonthlyLimitHours();
         for (OvertimeBalance ob : balances) {
             if (ob.getMonth() >= currentMonth) {
                 ob.setMonthlyLimitHours(newLimit);
@@ -267,18 +326,18 @@ public class OvertimeBalanceService {
                 overtimeBalanceRepository.save(ob);
             }
         }
-        log.info("Updated job type to {} for user bizplayId={}", newJobType, bizplayId);
+        log.info("Updated job type to {} for user loginId={}", newJobType, loginId);
         return user;
     }
 
     /**
-     * Update overtime balance for an employee by bizplayId, month, and year.
+     * Update overtime balance for an employee by loginId, month, and year.
      * Only provided fields in the request will be updated.
      * If the balance record doesn't exist, it will be created.
      * Verifies that the user belongs to the logged-in admin's organization.
      */
     @Transactional
-    public OvertimeBalanceResponseDto updateOvertimeBalance(String bizplayId, UpdateOvertimeBalanceRequest request) {
+    public OvertimeBalanceResponseDto updateOvertimeBalance(String loginId, UpdateOvertimeBalanceRequest request) {
         if (request.getMonth() == null || request.getYear() == null) {
             throw new IllegalArgumentException("month and year are required");
         }
@@ -286,8 +345,8 @@ public class OvertimeBalanceService {
             throw new IllegalArgumentException("month must be between 1 and 12");
         }
 
-        User user = currentCompany.ownUserByLoginId(bizplayId)
-                .orElseThrow(() -> new NotFoundExceptionClass("User not found for bizplayId: " + bizplayId));
+        User user = currentCompany.ownUserByLoginId(loginId)
+                .orElseThrow(() -> new NotFoundExceptionClass("User not found for loginId: " + loginId));
         verifyUserBelongsToAdminOrganization(user);
 
         int year = request.getYear();
@@ -306,14 +365,14 @@ public class OvertimeBalanceService {
             ob.setUpdatedAt(now);
         } else {
             // Create new record if it doesn't exist
-            JobType jobType = user.getJobType() != null ? user.getJobType() : JobType.SW;
-            double limit = request.getMonthlyLimitHours() != null 
-                    ? request.getMonthlyLimitHours() 
-                    : getMonthlyLimitHours(jobType);
+            String jobType = jobTypes.of(user).getCode();
+            double limit = request.getMonthlyLimitHours() != null
+                    ? request.getMonthlyLimitHours()
+                    : limitFor(user);
             
             ob = OvertimeBalance.builder()
                     .user(user)
-                    .bizplayId(user.getBizplayId())
+                    .loginId(user.getLoginId())
                     .jobType(jobType)
                     .year(year)
                     .month(month)
@@ -324,7 +383,7 @@ public class OvertimeBalanceService {
         }
 
         ob = overtimeBalanceRepository.save(ob);
-        log.info("Updated overtime balance for user bizplayId={}, year={}, month={}", bizplayId, year, month);
+        log.info("Updated overtime balance for user loginId={}, year={}, month={}", loginId, year, month);
         // Return calculated response (hoursUsed and sessionCount are always calculated from overtime requests)
         return getOvertimeBalanceByUserAndMonthYear(user, month, year);
     }
@@ -350,11 +409,11 @@ public class OvertimeBalanceService {
         // Only create balance record if it doesn't exist (to store monthly limit)
         if (opt.isEmpty()) {
             LocalDateTime now = LocalDateTime.now();
-            JobType jobType = user.getJobType() != null ? user.getJobType() : JobType.SW;
-            double limit = getMonthlyLimitHours(jobType);
+            String jobType = jobTypes.of(user).getCode();
+            double limit = limitFor(user);
             OvertimeBalance ob = OvertimeBalance.builder()
                     .user(user)
-                    .bizplayId(user.getBizplayId())
+                    .loginId(user.getLoginId())
                     .jobType(jobType)
                     .year(year)
                     .month(month)
@@ -428,7 +487,7 @@ public class OvertimeBalanceService {
             // Only add user if they have data
             if (userTotalSessions > 0 || userTotalHours > 0) {
                 userSummaries.add(OvertimeBalanceUserSummaryDto.builder()
-                        .bizplayId(user.getBizplayId())
+                        .loginId(user.getLoginId())
                         .userCount(1)
                         .totalHoursUsed(userTotalHours)
                         .totalSessions(userTotalSessions)
@@ -443,13 +502,13 @@ public class OvertimeBalanceService {
     }
 
     /**
-     * Get overtime balance for a user by bizplayId for all months in a given year.
+     * Get overtime balance for a user by loginId for all months in a given year.
      * Returns list of overtime balance only for months that have balance records.
      * Verifies that the user belongs to the logged-in admin's organization.
      */
-    public List<OvertimeBalanceResponseDto> getUserOvertimeBalanceByYear(String bizplayId, int year) {
-        User user = currentCompany.ownUserByLoginId(bizplayId)
-                .orElseThrow(() -> new NotFoundExceptionClass("User not found for bizplayId: " + bizplayId));
+    public List<OvertimeBalanceResponseDto> getUserOvertimeBalanceByYear(String loginId, int year) {
+        User user = currentCompany.ownUserByLoginId(loginId)
+                .orElseThrow(() -> new NotFoundExceptionClass("User not found for loginId: " + loginId));
         verifyUserBelongsToAdminOrganization(user);
         
         // Get overtime balance only for months with balance records
@@ -466,4 +525,49 @@ public class OvertimeBalanceService {
         return balances;
     }
 
+
+    /**
+     * A new employee joins every month of this year, from this month on, that their company has already started,
+     * with their job type's limit. Months not started yet are left for HR's "Start a month".
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public int addToStartedMonths(User user) {
+        if (user == null || user.getOrganization() == null) return 0;
+        String orgId = user.getOrganization().getId();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        int added = 0;
+        for (int month = today.getMonthValue(); month <= 12; month++) {
+            if (!overtimeBalanceRepository.existsByYearAndMonthAndUser_Organization_Id(today.getYear(), month, orgId)) continue;
+            if (overtimeBalanceRepository.existsByUserAndYearAndMonth(user, today.getYear(), month)) continue;
+            LocalDateTime now = LocalDateTime.now();
+            // same period dates as the colleagues' records of that month
+            OvertimeBalance sample = overtimeBalanceRepository.findByYearAndMonthAndUser_Organization_Id(today.getYear(), month, orgId)
+                    .stream().findFirst().orElse(null);
+            overtimeBalanceRepository.save(OvertimeBalance.builder()
+                    .user(user).loginId(user.getLoginId()).jobType(jobTypes.of(user).getCode())
+                    .year(today.getYear()).month(month).monthlyLimitHours(limitFor(user))
+                    .validFrom(sample == null ? null : sample.getValidFrom())
+                    .validUntil(sample == null ? null : sample.getValidUntil())
+                    .createdAt(now).updatedAt(now).build());
+            added++;
+        }
+        return added;
+    }
+
+    /** Active employees of the signed-in user's company who have no record in a month that has been started. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.Map<String, Object> missing(int year, int month) {
+        String orgId = currentCompany.id();
+        boolean started = overtimeBalanceRepository.existsByYearAndMonthAndUser_Organization_Id(year, month, orgId);
+        java.util.Set<Long> have = new java.util.HashSet<>();
+        overtimeBalanceRepository.findByYearAndMonthAndUser_Organization_Id(year, month, orgId).forEach(b -> have.add(b.getUser().getId()));
+        List<String> names = !started ? List.of() : currentCompany.ownUsers().stream()
+                .filter(u -> !"N".equals(u.getActiveStatus()) && !have.contains(u.getId()))
+                .map(u -> u.getFullName() == null || u.getFullName().isBlank() ? u.getLoginId() : u.getFullName())
+                .sorted().toList();
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("started", started);
+        m.put("missing", names);
+        return m;
+    }
 }

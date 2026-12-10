@@ -18,7 +18,6 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
 
 import java.util.Arrays;
-import java.util.Collections;
 
 @Configuration
 @EnableWebSecurity
@@ -57,21 +56,28 @@ public class SecurityConfiguration {
                                 "/swagger.json",
                                 "/error/**",
                                 "/auth/login",
-                                // Local auth (replaces BizWeb): sign-in, OTP, password reset, sign-up
+                                // HRMS auth: sign-in, OTP, password reset, sign-up
                                 "/v1/auth/credentials",
                                 "/v1/auth/send-otp",
                                 "/v1/auth/verify",
+                                "/v1/auth/google",
                                 "/v1/auth/forgot-password",
                                 "/v1/auth/otp-confirm",
                                 "/v1/auth/reset-password",
                                 "/v1/auth/register",
+                                "/v1/auth/register/check-id",
+                                "/v1/auth/register/send-code",
+                                "/v1/auth/register/verify-email",
                                 "/v1/auth/departments/**",
                                 "/v1/auth/users/**",
                                 "/v1/empl/account/**",
                                 // Company sign-up and company-code lookup for employee sign-up
                                 "/v1/company/send-code",
                                 "/v1/company/register",
-                                "/v1/company/code/**"
+                                "/v1/company/code/**",
+                                "/v1/setup/**",
+                                // Scanning machines sign their punches with their own key (checked in CheckInService)
+                                "/v1/checkin/machine/punch"
                         ).permitAll()  // Allow open access to specified endpoints
                         .requestMatchers(HttpMethod.GET, "/files/**").permitAll()
                         .anyRequest()
@@ -89,12 +95,17 @@ public class SecurityConfiguration {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * Browser origins allowed to call the API (app.cors.allowed-origins, comma-separated;
+     * patterns like https://*.example.com work). Set it to the web app's URL in production.
+     */
     @Bean
-    public CorsFilter corsFilter() {
+    public CorsFilter corsFilter(@org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins:*}") String allowedOrigins) {
         final UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         final CorsConfiguration config = new CorsConfiguration();
         config.setAllowCredentials(true);
-        config.setAllowedOriginPatterns(Collections.singletonList("*"));
+        config.setAllowedOriginPatterns(Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim).filter(o -> !o.isEmpty()).toList());
         config.setAllowedHeaders(
                 Arrays.asList(
                         "X-Requested-With",

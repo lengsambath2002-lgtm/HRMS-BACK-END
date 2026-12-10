@@ -17,7 +17,7 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    Optional<User> findByBizplayId(String bizplayId);
+    Optional<User> findByLoginId(String loginId);
 
     long countByDepartment_Id(Long departmentId);
 
@@ -25,17 +25,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     java.util.List<User> findByOrganization_IdOrderByIdDesc(String organizationId);
 
-    boolean existsByBizplayIdIgnoreCase(String bizplayId);
+    boolean existsByLoginIdIgnoreCase(String loginId);
     Optional<User> findByInternalId(String internalId);
-    Optional<User> findByBizplayIdAndOrganization_Id(String bizplayId, String organizationId);
+    Optional<User> findByLoginIdAndOrganization_Id(String loginId, String organizationId);
 
     Optional<User> findByOrganizationIdAndId(String organizationId, Long id);
 
-    Optional<User> findByBizplayIdAndOrganization(String bizplayId, Organization organization);
+    Optional<User> findByLoginIdAndOrganization(String loginId, Organization organization);
 
-    User getUserByBizplayId(String bizplayId);
+    User getUserByLoginId(String loginId);
 
-    List<User> findAllByBizplayIdIn(List<String> bizplayIds);
+    List<User> findAllByLoginIdIn(List<String> loginIds);
 
     @Query("SELECT u.id FROM User u WHERE u.organization.id = :organizationId")
     List<Long> findEmployeeIdsByOrganization(@Param("organizationId") String organizationId);
@@ -63,7 +63,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     User findUserById(Long id);
 
     @Query(value = """
-    SELECT DISTINCT u.bizplay_id
+    SELECT DISTINCT u.login_id
     FROM users u
              JOIN user_manager um ON u.id = um.manager_id
              JOIN user_roles ur ON um.manager_id = ur.user_id
@@ -75,7 +75,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 
     @Query(value = """
-    SELECT DISTINCT u.bizplay_id
+    SELECT DISTINCT u.login_id
     From user_manager um
              JOIN users u ON um.manager_id = u.id
              JOIN department d ON u.department_id = d.id
@@ -83,7 +83,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     String findMangerId(Long id);
 
     @Query(value = """
-    SELECT DISTINCT u.bizplay_id
+    SELECT DISTINCT u.login_id
     FROM users u
              JOIN user_roles ur ON u.id = ur.user_id
              JOIN department d ON u.department_id = d.id
@@ -95,15 +95,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Modifying
     @Transactional
+    // Only an hour set of the employee's own company (every company has its own seting_hours rows)
     @Query(value = " UPDATE users\n" +
-            " SET default_work_hour_set_id = ( select id from seting_hours where start_work_time=:startTime and end_work_time=:endTime" +
+            " SET default_work_hour_set_id = ( select h.id from seting_hours h where h.start_work_time=:startTime and h.end_work_time=:endTime" +
+            "   and h.org_id = (select u.organization_id from users u where u.id = :userId) order by h.id limit 1" +
             " )\n" +
             " WHERE users.id =:userId",nativeQuery = true)
     void updateWorkHour(Long userId,String startTime,String endTime);
 
-    @Modifying
-    @Query("UPDATE User u SET u.department = NULL")
-    void removeDepartmentFromUser();
 
     @Query("""
     SELECT u
@@ -146,7 +145,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     // ---- Company-scoped lookups (multi-company isolation) ----
 
-    List<User> findAllByBizplayIdInAndOrganization_Id(List<String> bizplayIds, String organizationId);
+    List<User> findAllByLoginIdInAndOrganization_Id(List<String> loginIds, String organizationId);
 
     List<User> findAllByRolesAndOrganization_Id(Role role, String organizationId);
 
@@ -157,7 +156,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<String> findAllPositionsByOrganization(@Param("organizationId") String organizationId);
 
     @Query(value = """
-    SELECT DISTINCT u.bizplay_id
+    SELECT DISTINCT u.login_id
     FROM users u
              JOIN user_roles ur ON u.id = ur.user_id
              JOIN department d ON u.department_id = d.id

@@ -4,6 +4,6 @@ import lombok.Data;
 
 @Data
 public class AssignManagerLevelRequest {
-    private String managerBizplayId;
+    private String managerLoginId;
     private Integer level; // HR decides
 }

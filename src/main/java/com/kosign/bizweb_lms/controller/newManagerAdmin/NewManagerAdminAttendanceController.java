@@ -52,13 +52,13 @@ public class NewManagerAdminAttendanceController {
     public ResponseEntity<ApiResponse<List<AttendanceDailySummaryDto>>> getUserAttendancesByOrganization(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam String bizplayId,
+            @RequestParam String loginId,
             @RequestParam(required = false) String filter
     ) {
         List<AttendanceDailySummaryDto> response = attendanceService.listUserByTypeOfTotalAttendanceByOrganization(
                 startDate,
                 endDate,
-                bizplayId,
+                loginId,
                 filter
         );
         return new ResponseEntity<>(new ApiResponse<>(
@@ -76,11 +76,11 @@ public class NewManagerAdminAttendanceController {
             @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD,
-            @RequestParam(name = "bizplayId", required = false, defaultValue = "") List<String> bizplayId
+            @RequestParam(name = "loginId", required = false, defaultValue = "") List<String> loginId
     ) {
 
         List<AttendanceLedgerDto> response = attendanceService.listAttendanceLedgerByOrganization(
-                startDate, endDate,dvsn_CD,bizplayId);
+                startDate, endDate,dvsn_CD,loginId);
 
         // Custom message if dvsn_CD was provided but resulted in no data
         String message;
@@ -106,12 +106,12 @@ public class NewManagerAdminAttendanceController {
     public ResponseEntity<ApiResponse<List<AttendanceDailySummaryDto>>> getAttendanceSummaryWithDetail(
             @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam("endDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-            @RequestParam(name = "bizplayId", required = false, defaultValue = "") List<String> bizplayId,
+            @RequestParam(name = "loginId", required = false, defaultValue = "") List<String> loginId,
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD,
             @RequestParam(name = "filter", required = false) String filter
     ){
         List<AttendanceDailySummaryDto> response = attendanceService.listAttendanceOriginal(
-                startDate, endDate,bizplayId,dvsn_CD,filter);
+                startDate, endDate,loginId,dvsn_CD,filter);
 
         // Custom message if dvsn_CD was provided but resulted in no data
         String message;

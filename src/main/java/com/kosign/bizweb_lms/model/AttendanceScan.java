@@ -18,4 +18,17 @@ public class AttendanceScan {
     private LocalTime scanTime;
     private ScanStatus scanStatus;
 
+    /** How the punch arrived: MOBILE, QR, MACHINE, WEB (null for older punches). */
+    @Column(name = "source", length = 20)
+    private String source;
+
+    /** Which work location or machine took it (name, for the record). */
+    @Column(name = "source_ref", length = 120)
+    private String sourceRef;
+
+    public AttendanceScan(LocalTime scanTime, ScanStatus scanStatus) {
+        this.scanTime = scanTime;
+        this.scanStatus = scanStatus;
+    }
+
 }

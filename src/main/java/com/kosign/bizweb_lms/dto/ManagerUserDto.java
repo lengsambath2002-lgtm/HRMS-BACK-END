@@ -14,6 +14,6 @@ public class ManagerUserDto {
 
     private Long userId;
     private String userName;
-    private String bizplayId;
+    private String loginId;
     private List<ManagerDto> managers;
 }

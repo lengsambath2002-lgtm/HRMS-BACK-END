@@ -37,9 +37,8 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /**
- * HRMS's own identity service. Replaces the BizWeb auth API (bizweb.kosign.dev) and the
- * BizWeb admin sync API (bizweb-adm.kosign.dev): accounts, passwords, email OTP, account
- * locking, sign-up requests and HR approval all live in the HRMS database.
+ * HRMS identity service: accounts, passwords, email OTP, account locking, sign-up requests
+ * and HR approval, all stored in the HRMS database.
  */
 @Service
 @RequiredArgsConstructor
@@ -63,11 +62,9 @@ public class LocalAuthService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final JwtTokenUtils jwtTokenUtils;
     private final EmailService emailService;
+    private final GoogleIdTokenService googleIdTokenService;
 
     private final SecureRandom random = new SecureRandom();
-
-    @Value("${app.auth.default-org-id:UTLZ_590}")
-    private String defaultOrgId;
 
     @Value("${app.auth.max-failed-attempts:5}")
     private int maxFailedAttempts;
@@ -133,6 +130,77 @@ public class LocalAuthService {
         return buildSession(account, user);
     }
 
+    /**
+     * Sign in with Google. The ID token is verified with Google (signature, issuer, expiry and our
+     * client ID); its verified email must belong to exactly one active HRMS account. Google only
+     * proves who the person is: the account must still be approved, enabled, unlocked, and in an
+     * active company, exactly as for a password or email-code sign-in.
+     */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> loginWithGoogle(String idToken, String orgHint) {
+        GoogleIdTokenService.GoogleIdentity google = googleIdTokenService.verify(idToken);
+
+        List<AuthAccount> matches = accountRepository.findByEmailIgnoreCase(google.email()).stream()
+                .filter(a -> !AuthAccount.STATUS_REMOVED.equals(a.getRequestStatus()))
+                .toList();
+        boolean hinted = !isBlank(orgHint) && matches.stream().anyMatch(a -> a.getOrgId().equals(orgHint.trim()));
+        if (matches.size() > 1 && !hinted) {
+            // The email belongs to accounts in several companies: the person picks one, then the
+            // client sends the same (still valid) Google token again with that company.
+            Map<String, Object> choose = new LinkedHashMap<>();
+            choose.put("chooseCompany", true);
+            choose.put("email", google.email());
+            choose.put("companies", matches.stream().map(a -> {
+                Map<String, Object> c = new LinkedHashMap<>();
+                c.put("orgId", a.getOrgId());
+                c.put("companyName", organizationRepository.findById(a.getOrgId()).map(Organization::getName).orElse(a.getOrgId()));
+                c.put("userId", a.getUserId());
+                c.put("fullName", a.getFullName());
+                c.put("pending", AuthAccount.STATUS_PENDING.equals(a.getRequestStatus()));
+                return c;
+            }).toList());
+            return choose;
+        }
+        AuthAccount account = pickOne(matches, orgHint,
+                "Several HRMS accounts use " + google.email() + ". Sign in with your ID instead.")
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND,
+                        "No HRMS account uses " + google.email() + ". Sign in with your ID, or ask HR to register this email."));
+        assertCanSignIn(account);
+        assertGoogleDomainAllowed(account.getOrgId(), google.email());
+        User user = requireActiveEmployee(account);
+
+        account.setFailedCount(0);
+        account.setLastLoginAt(LocalDateTime.now());
+        accountRepository.save(account);
+        log.info("Google sign-in: {} ({})", account.getUserId(), account.getOrgId());
+        return buildSession(account, user);
+    }
+
+    /** The company may limit Google sign-in to its own email domains (company settings). */
+    private void assertGoogleDomainAllowed(String orgId, String email) {
+        List<String> domains = organizationRepository.findById(orgId)
+                .map(Organization::getGoogleDomains)
+                .map(LocalAuthService::splitDomains)
+                .orElse(List.of());
+        if (domains.isEmpty()) return;
+        String domain = email.substring(email.indexOf('@') + 1).toLowerCase(java.util.Locale.ROOT);
+        if (!domains.contains(domain)) {
+            throw new AuthException(HttpStatus.FORBIDDEN,
+                    "Your company only allows Google accounts from " + String.join(", ", domains) + ".");
+        }
+    }
+
+    /** "acme.com, @acme.kh" -> [acme.com, acme.kh] */
+    public static List<String> splitDomains(String value) {
+        if (value == null) return List.of();
+        return java.util.Arrays.stream(value.split("[,\\s]+"))
+                .map(d -> d.trim().toLowerCase(java.util.Locale.ROOT))
+                .map(d -> d.startsWith("@") ? d.substring(1) : d)
+                .filter(d -> !d.isEmpty())
+                .distinct()
+                .toList();
+    }
+
     /** Sends a 6-digit code to the employee's email (login by OTP, attendance confirmation, password change). */
     @Transactional(noRollbackFor = AuthException.class)
     public Map<String, Object> sendOtp(String loginId, String orgId, String purpose) {
@@ -152,12 +220,13 @@ public class LocalAuthService {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("userId", account.getUserId());
+        payload.put("use_intt_id", account.getOrgId()); // lets the client keep the company for the next step
         payload.put("eml", maskEmail(account.getEmail()));
         payload.put("expiresInSeconds", otpTtlMinutes * 60);
         return payload;
     }
 
-    /** Login with an emailed code (the "Bizplay ID / OTP" tab and the header password-change flow). */
+    /** Login with an emailed code (the "Login ID / OTP" tab and the header password-change flow). */
     @Transactional(noRollbackFor = AuthException.class)
     public Map<String, Object> loginWithOtp(String loginId, String orgId, String code) {
         AuthAccount account = resolve(loginId, orgId)
@@ -215,9 +284,9 @@ public class LocalAuthService {
                 .createdAt(LocalDateTime.now())
                 .build());
 
-        String subject = PURPOSE_RESET.equals(purpose) ? "WEHR password reset code" : "WEHR verification code";
+        String subject = PURPOSE_RESET.equals(purpose) ? "CO-HR password reset code" : "CO-HR verification code";
         String body = "Hello " + displayName + ",\n\n"
-                + "Your WEHR verification code is: " + code + "\n\n"
+                + "Your CO-HR verification code is: " + code + "\n\n"
                 + "It expires in " + otpTtlMinutes + " minutes. If you did not request it, ignore this email.\n";
         try {
             emailService.sendEmail(email, subject, body);
@@ -341,10 +410,15 @@ public class LocalAuthService {
         // Login IDs are unique across all companies, so sign-in does not need to know the company.
         assertLoginIdAvailable(userId, orgId);
         Optional<AuthAccount> existing = accountRepository.findByUserIdAndOrgId(userId, orgId);
-        boolean emailTaken = accountRepository.findByEmailIgnoreCaseAndOrgId(email, orgId).stream()
-                .anyMatch(a -> !AuthAccount.STATUS_REMOVED.equals(a.getRequestStatus()) && !a.getUserId().equals(userId));
-        if (emailTaken) {
-            throw new AuthException(HttpStatus.CONFLICT, "This email is already used by another account.");
+        assertSignupEmailFree(email, orgId, userId);
+        // Checked last so a mistake elsewhere does not use up the proof.
+        if (isBlank(body.get("emailToken"))) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Verify your email first.");
+        }
+        try {
+            verifyCode(email.toLowerCase(java.util.Locale.ROOT), signupScope(orgId), body.get("emailToken"));
+        } catch (AuthException e) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Your email verification has expired. Verify your email again.");
         }
 
         AuthAccount account = existing.orElseGet(AuthAccount::new);
@@ -383,6 +457,9 @@ public class LocalAuthService {
                     .orElseThrow(() -> new AuthException(HttpStatus.BAD_REQUEST, "Unknown company code. Ask your HR for it."));
         } else {
             String orgId = org(body.get("use_intt_id") != null ? body.get("use_intt_id") : body.get("useInttId"));
+            if (orgId == null) {
+                throw new AuthException(HttpStatus.BAD_REQUEST, "Enter your company code. Ask your HR for it.");
+            }
             company = organizationRepository.findById(orgId)
                     .orElseThrow(() -> new AuthException(HttpStatus.BAD_REQUEST, "Unknown company code. Ask your HR for it."));
         }
@@ -396,8 +473,100 @@ public class LocalAuthService {
      * Rejects an ID that is already used anywhere (any company), except a removed account of the
      * same company that may be re-registered.
      */
+    // ------------------------------------------------------- employee sign-up checks
+
+    private static final String PURPOSE_EMPLOYEE_SIGNUP = "EMPLOYEE_SIGNUP";
+    private static final String PURPOSE_EMAIL_PROOF = "EMAIL_VERIFIED";
+    private static final int EMAIL_PROOF_MINUTES = 30;
+
+    /** Codes and proofs of an employee sign-up are kept per company and email. */
+    private static String signupScope(String orgId) {
+        String s = "EMP_SIGNUP:" + orgId;
+        return s.length() > 50 ? s.substring(0, 50) : s;
+    }
+
+    private static String signupEmail(String email) {
+        String e = trim(email);
+        if (isBlank(e) || !EMAIL_PATTERN.matcher(e).matches()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "A valid email is required.");
+        }
+        return e.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Sign-up form: is this ID free? Answers instead of throwing, so the form can show it inline. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkSignupId(String userId, String companyCode) {
+        String id = trim(nvl(userId, ""));
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (!USER_ID_PATTERN.matcher(id).matches()) {
+            m.put("available", false);
+            m.put("message", "Use 3-100 characters: letters, numbers, . _ - @");
+            return m;
+        }
+        String orgId = isBlank(companyCode) ? "" : organizationRepository.findByCodeIgnoreCase(trim(companyCode))
+                .map(Organization::getId).orElse("");
+        try {
+            assertLoginIdAvailable(id, orgId);
+            m.put("available", true);
+        } catch (AuthException e) {
+            m.put("available", false);
+            m.put("message", e.getMessage());
+        }
+        return m;
+    }
+
+    /** Sign-up form: email a code to prove the email belongs to the person joining the company. */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> sendSignupEmailCode(String companyCode, String email, String name) {
+        Organization company = companyForSignUp(Map.of("companyCode", nvl(trim(companyCode), "")));
+        String e = signupEmail(email);
+        assertSignupEmailFree(e, company.getId(), null);
+        issueCode(e, signupScope(company.getId()), PURPOSE_EMPLOYEE_SIGNUP, e, isBlank(name) ? e : trim(name));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("eml", maskEmail(e));
+        return m;
+    }
+
+    /**
+     * Sign-up form: checks the emailed code and returns a proof that is good for
+     * {@value #EMAIL_PROOF_MINUTES} minutes; the sign-up request must carry it.
+     */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> verifySignupEmail(String companyCode, String email, String code) {
+        Organization company = companyForSignUp(Map.of("companyCode", nvl(trim(companyCode), "")));
+        String e = signupEmail(email);
+        String scope = signupScope(company.getId());
+        verifyCode(e, scope, code);
+
+        byte[] bytes = new byte[24];
+        random.nextBytes(bytes);
+        String proof = java.util.HexFormat.of().formatHex(bytes);
+        otpRepository.save(OtpToken.builder()
+                .userId(e)
+                .orgId(scope)
+                .codeHash(sha256(proof))
+                .purpose(PURPOSE_EMAIL_PROOF)
+                .expiresAt(LocalDateTime.now().plusMinutes(EMAIL_PROOF_MINUTES))
+                .attempts(0)
+                .used(false)
+                .createdAt(LocalDateTime.now())
+                .build());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("emailToken", proof);
+        m.put("eml", e);
+        return m;
+    }
+
+    private void assertSignupEmailFree(String email, String orgId, String userId) {
+        boolean taken = accountRepository.findByEmailIgnoreCaseAndOrgId(email, orgId).stream()
+                .anyMatch(a -> !AuthAccount.STATUS_REMOVED.equals(a.getRequestStatus()) && (userId == null || !a.getUserId().equals(userId)));
+        if (taken) {
+            throw new AuthException(HttpStatus.CONFLICT, "This email is already used by an account in this company. Sign in instead, or use another email.");
+        }
+    }
+
     public void assertLoginIdAvailable(String userId, String orgId) {
-        if (userRepository.existsByBizplayIdIgnoreCase(userId)) {
+        if (userRepository.existsByLoginIdIgnoreCase(userId)) {
             throw new AuthException(HttpStatus.CONFLICT, "This ID is already taken. Choose another ID, or sign in.");
         }
         for (AuthAccount a : accountRepository.findByUserIdIgnoreCase(userId)) {
@@ -413,7 +582,7 @@ public class LocalAuthService {
 
     /** Accounts of the organization: UMS shows the ones with isUsed = N as sign-up requests. */
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> listAccounts(String orgId) {
+    public List<Map<String, Object>> listAccounts() {
         requireHrAdmin();
         return accountRepository.findByOrgIdOrderByCreatedAtDesc(hrOrgId()).stream()
                 .map(this::toAccountView)
@@ -421,7 +590,7 @@ public class LocalAuthService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> lockedAccounts(String orgId) {
+    public List<Map<String, Object>> lockedAccounts() {
         requireHrAdmin();
         return accountRepository.findByOrgIdAndLockedTrue(hrOrgId()).stream()
                 .map(a -> {
@@ -458,7 +627,7 @@ public class LocalAuthService {
 
     /** HR approves a sign-up request (after the employee record is created). Issues a temporary password. */
     @Transactional
-    public Map<String, Object> approve(String userId, String orgId) {
+    public Map<String, Object> approve(String userId) {
         requireHrAdmin();
         AuthAccount account = accountInHrCompany(userId)
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Sign-up request not found."));
@@ -471,17 +640,17 @@ public class LocalAuthService {
             m.put("emailSent", false);
             return m;
         }
-        return issueTemporaryPassword(account, "Your WEHR account has been approved");
+        return issueTemporaryPassword(account, "Your CO-HR account has been approved");
     }
 
     /** HR sets a new temporary password (also unlocks the account). */
     @Transactional
-    public Map<String, Object> adminResetPassword(String userId, String orgId) {
+    public Map<String, Object> adminResetPassword(String userId) {
         requireHrAdmin();
         AuthAccount account = accountInHrCompany(userId)
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Account not found."));
         assertApprovedAndEnabled(account);
-        return issueTemporaryPassword(account, "Your WEHR password has been reset");
+        return issueTemporaryPassword(account, "Your CO-HR password has been reset");
     }
 
     /**
@@ -491,22 +660,22 @@ public class LocalAuthService {
     @Transactional
     public Map<String, Object> createLoginForEmployee(User user) {
         String orgId = user.getOrganization().getId();
-        AuthAccount account = accountRepository.findByUserIdAndOrgId(user.getBizplayId(), orgId).orElseGet(AuthAccount::new);
-        account.setUserId(user.getBizplayId());
+        AuthAccount account = accountRepository.findByUserIdAndOrgId(user.getLoginId(), orgId).orElseGet(AuthAccount::new);
+        account.setUserId(user.getLoginId());
         account.setOrgId(orgId);
         copyProfile(user, account);
         account.setEnabled(true);
         account.setRequestStatus(AuthAccount.STATUS_APPROVED);
-        return issueTemporaryPassword(account, "Your WEHR account is ready");
+        return issueTemporaryPassword(account, "Your CO-HR account is ready");
     }
 
     /** Keeps the login account in step with the employee record (name, email, department ...). */
     @Transactional
     public void syncAccountProfile(User user, String previousUserId) {
         if (user.getOrganization() == null) return;
-        accountRepository.findByUserIdAndOrgId(nvl(previousUserId, user.getBizplayId()), user.getOrganization().getId())
+        accountRepository.findByUserIdAndOrgId(nvl(previousUserId, user.getLoginId()), user.getOrganization().getId())
                 .ifPresent(account -> {
-                    account.setUserId(user.getBizplayId());
+                    account.setUserId(user.getLoginId());
                     copyProfile(user, account);
                     boolean active = "Y".equalsIgnoreCase(user.getActiveStatus());
                     if (!AuthAccount.STATUS_PENDING.equals(account.getRequestStatus())) {
@@ -545,6 +714,22 @@ public class LocalAuthService {
         }
     }
 
+    /** Platform admin: emails a temporary password to any company's user (e.g. a locked-out HR admin). */
+    @Transactional
+    public Map<String, Object> platformResetPassword(String orgId, String userId) {
+        if (!isPlatformAdmin()) throw new AuthException(HttpStatus.FORBIDDEN, "Only platform admins can do this.");
+        AuthAccount account = accountRepository.findByUserIdAndOrgId(trim(nvl(userId, "")), trim(nvl(orgId, "")))
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Account not found."));
+        assertApprovedAndEnabled(account);
+        return issueTemporaryPassword(account, "Your CO-HR password has been reset");
+    }
+
+    /** The signed-in user's login account, if any. */
+    Optional<AuthAccount> currentAccount() {
+        return currentPrincipal()
+                .flatMap(p -> accountRepository.findByUserIdAndOrgId(p.getUserId(), org(p.getUSE_INTT_ID())));
+    }
+
     private Map<String, Object> issueTemporaryPassword(AuthAccount account, String subject) {
         String temp = generateTemporaryPassword();
         account.setPasswordHash(passwordEncoder.encode(temp));
@@ -577,7 +762,7 @@ public class LocalAuthService {
 
     /** HR rejects a pending request, or removes an approved account's access. Idempotent. */
     @Transactional
-    public void removeRequest(String userId, String orgId) {
+    public void removeRequest(String userId) {
         requireHrAdmin();
         accountRepository.findByUserIdAndOrgId(userId, hrOrgId()).ifPresent(a -> {
             if (AuthAccount.STATUS_PENDING.equals(a.getRequestStatus())) {
@@ -592,7 +777,7 @@ public class LocalAuthService {
 
     /** Disables sign-in and clears the password. Idempotent. */
     @Transactional
-    public void removeAuth(String userId, String orgId) {
+    public void removeAuth(String userId) {
         requireHrAdmin();
         disableAccount(userId, hrOrgId());
     }
@@ -621,7 +806,7 @@ public class LocalAuthService {
     }
 
     @Transactional
-    public void resetLock(String userId, String orgId) {
+    public void resetLock(String userId) {
         requireHrAdmin();
         AuthAccount account = accountInHrCompany(userId)
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Account not found."));
@@ -630,9 +815,23 @@ public class LocalAuthService {
         accountRepository.save(account);
     }
 
-    /** Departments for the sign-up form (public). */
+    /**
+     * Departments for the public sign-up form. Only by company code: raw company IDs are not
+     * accepted, so nobody can list another company's departments by guessing its ID.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> departmentsByCompanyCode(String companyCode) {
+        if (isBlank(companyCode)) return List.of();
+        return organizationRepository.findByCodeIgnoreCase(companyCode.trim())
+                .filter(Organization::isActive)
+                .map(company -> departments(company.getId()))
+                .orElse(List.of());
+    }
+
+    /** Departments of one company (internal; the public form goes through the company code). */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> departments(String orgId) {
+        if (org(orgId) == null) return List.of();
         return departmentRepository.findByOrganizationId(org(orgId)).stream()
                 .filter(d -> !isBlank(d.getDepartmentCode()))
                 .sorted(Comparator.comparing(d -> nvl(d.getName(), "")))
@@ -660,13 +859,24 @@ public class LocalAuthService {
         return m;
     }
 
-    /** Creates accounts (no password, approved) for every employee that has none yet. */
+    /** Creates accounts (no password, approved) for every employee of every company that has none yet (startup). */
     @Transactional
     public int provisionMissingAccounts() {
+        return provisionMissing(userRepository.findAll());
+    }
+
+    /** Same, limited to the signed-in HR admin's company (UMS "Update" button). */
+    @Transactional
+    public int provisionMissingAccountsForMyCompany() {
+        requireHrAdmin();
+        return provisionMissing(userRepository.findByOrganization_Id(hrOrgId()));
+    }
+
+    private int provisionMissing(List<User> users) {
         int created = 0;
-        for (User user : userRepository.findAll()) {
-            if (isBlank(user.getBizplayId()) || user.getOrganization() == null) continue;
-            if (accountRepository.findByUserIdAndOrgId(user.getBizplayId(), user.getOrganization().getId()).isEmpty()) {
+        for (User user : users) {
+            if (isBlank(user.getLoginId()) || user.getOrganization() == null) continue;
+            if (accountRepository.findByUserIdAndOrgId(user.getLoginId(), user.getOrganization().getId()).isEmpty()) {
                 provisionFromUser(user);
                 created++;
             }
@@ -697,8 +907,9 @@ public class LocalAuthService {
     public Optional<Auth> loadPrincipal(String userId, String orgId) {
         if (isBlank(userId)) return Optional.empty();
         String o = org(orgId);
+        if (o == null) return Optional.empty(); // every session belongs to a company
         if (organizationRepository.findById(o).map(org -> !org.isActive()).orElse(false)) return Optional.empty();
-        Optional<User> user = userRepository.findByBizplayIdAndOrganization_Id(userId, o);
+        Optional<User> user = userRepository.findByLoginIdAndOrganization_Id(userId, o);
         Optional<AuthAccount> account = accountRepository.findByUserIdAndOrgId(userId, o);
         if (account.isPresent()) {
             AuthAccount a = account.get();
@@ -739,7 +950,7 @@ public class LocalAuthService {
         return session;
     }
 
-    /** Same field names the BizWeb session used, so the frontend keeps working unchanged. */
+    /** Session payload; field names are the ones the frontend reads. */
     private Map<String, Object> sessionFields(AuthAccount account, User user) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("userId", account.getUserId());
@@ -799,8 +1010,8 @@ public class LocalAuthService {
         }
 
         List<User> users = userRepository.findAll().stream()
-                .filter(u -> !isBlank(u.getBizplayId()))
-                .filter(u -> id.equalsIgnoreCase(u.getBizplayId())
+                .filter(u -> !isBlank(u.getLoginId()))
+                .filter(u -> id.equalsIgnoreCase(u.getLoginId())
                         || (id.contains("@") && id.equalsIgnoreCase(u.getEmail()) && "Y".equalsIgnoreCase(u.getActiveStatus())))
                 .toList();
         if (users.size() > 1) {
@@ -808,8 +1019,9 @@ public class LocalAuthService {
         }
         if (users.isEmpty()) return Optional.empty();
         User user = users.get(0);
-        String userOrg = user.getOrganization() != null ? user.getOrganization().getId() : defaultOrgId;
-        Optional<AuthAccount> existing = accountRepository.findByUserIdAndOrgId(user.getBizplayId(), userOrg);
+        if (user.getOrganization() == null) return Optional.empty();
+        String userOrg = user.getOrganization().getId();
+        Optional<AuthAccount> existing = accountRepository.findByUserIdAndOrgId(user.getLoginId(), userOrg);
         return existing.isPresent() ? existing : Optional.of(provisionFromUser(user));
     }
 
@@ -836,7 +1048,7 @@ public class LocalAuthService {
 
     /** Company of the signed-in user (HR actions are always limited to it). */
     String hrOrgId() {
-        return currentPrincipal().map(Auth::getUSE_INTT_ID).map(this::org)
+        return currentPrincipal().map(Auth::getUSE_INTT_ID).map(LocalAuthService::org)
                 .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first."));
     }
 
@@ -850,8 +1062,8 @@ public class LocalAuthService {
 
     private AuthAccount provisionFromUser(User user) {
         AuthAccount a = new AuthAccount();
-        a.setUserId(user.getBizplayId());
-        a.setOrgId(user.getOrganization() != null ? user.getOrganization().getId() : defaultOrgId);
+        a.setUserId(user.getLoginId());
+        a.setOrgId(user.getOrganization().getId());
         a.setFullName(user.getFullName());
         a.setEmail(user.getEmail());
         a.setPhone(user.getPhone());
@@ -880,7 +1092,7 @@ public class LocalAuthService {
                 throw new AuthException(HttpStatus.FORBIDDEN, "Your company registration is waiting for approval. We will email you once it is approved.");
             }
             if (Organization.STATUS_SUSPENDED.equals(company.getStatus())) {
-                throw new AuthException(HttpStatus.FORBIDDEN, "WEHR access for your company is suspended. Contact support.");
+                throw new AuthException(HttpStatus.FORBIDDEN, "CO-HR access for your company is suspended. Contact support.");
             }
             if (Organization.STATUS_REJECTED.equals(company.getStatus())) {
                 throw new AuthException(HttpStatus.FORBIDDEN, "Your company registration was not approved. Contact support.");
@@ -897,7 +1109,7 @@ public class LocalAuthService {
     }
 
     private User requireActiveEmployee(AuthAccount account) {
-        User user = userRepository.findByBizplayIdAndOrganization_Id(account.getUserId(), account.getOrgId())
+        User user = userRepository.findByLoginIdAndOrganization_Id(account.getUserId(), account.getOrgId())
                 .orElseThrow(() -> new AuthException(HttpStatus.FORBIDDEN, "Your employee record has not been created yet. Contact HR."));
         if ("N".equalsIgnoreCase(user.getActiveStatus())) {
             throw new AuthException(HttpStatus.FORBIDDEN, "Your employee record is inactive. Contact HR.");
@@ -915,7 +1127,7 @@ public class LocalAuthService {
 
     private boolean isHrAdmin() {
         return currentPrincipal()
-                .flatMap(p -> userRepository.findByBizplayIdAndOrganization_Id(p.getUserId(), org(p.getUSE_INTT_ID())))
+                .flatMap(p -> userRepository.findByLoginIdAndOrganization_Id(p.getUserId(), org(p.getUSE_INTT_ID())))
                 .map(u -> u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN))
                 .orElse(false);
     }
@@ -934,6 +1146,7 @@ public class LocalAuthService {
         m.put("id", a.getUserId());
         m.put("userId", a.getUserId());
         m.put("use_INTT_ID", a.getOrgId());
+        m.put("companyName", organizationRepository.findById(a.getOrgId()).map(Organization::getName).orElse(null));
         m.put("flnm", a.getFullName());
         m.put("eml", a.getEmail());
         m.put("clph_NO", a.getPhone());
@@ -995,8 +1208,9 @@ public class LocalAuthService {
         }
     }
 
-    private String org(String orgId) {
-        return isBlank(orgId) ? defaultOrgId : orgId.trim();
+    /** Trimmed company ID, or null when none was given (there is no default company). */
+    private static String org(String orgId) {
+        return isBlank(orgId) ? null : orgId.trim();
     }
 
     static boolean isBlank(String s) {

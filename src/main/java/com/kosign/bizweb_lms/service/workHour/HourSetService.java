@@ -29,10 +29,11 @@ public class HourSetService {
     private final HourSetRepository hourSetRepository;
     private final WorkHourSetRepository workHourSetRepository;
     private final CurrentCompany currentCompany;
+    private final com.kosign.bizweb_lms.repository.UserRepository userRepository;
     private final com.kosign.bizweb_lms.service.role.RoleService roleService;
 
     public HourSet createHourSet(HoursetRequestDto hoursetRequestDto){
-        roleService.requirePermission("settings.manage");
+        roleService.requireAnyPermission("attendance.policy", "settings.manage");
         // Validate that end time is after start time
         validateTimeOrder(hoursetRequestDto.getStartWorkTime(), hoursetRequestDto.getEndWorkTime());
         
@@ -55,6 +56,7 @@ public class HourSetService {
             validateTimeDuration(hoursetRequestDto.getStartWorkTime(), hoursetRequestDto.getEndWorkTime(), workHourSet.getWorkType());
         }
         
+        hourSet.setFlexMinutes(flexWindow(hourSet, workHourSet));
         return hourSetRepository.save(hourSet);
     }
     public List<HourSet> getAllHourset(){
@@ -62,7 +64,7 @@ public class HourSetService {
     }
 
     public HourSet updateHourSet(HoursetRequestDto hoursetRequestDto, Long id){
-        roleService.requirePermission("settings.manage");
+        roleService.requireAnyPermission("attendance.policy", "settings.manage");
         HourSet hourSet = hourSetRepository.findByIdAndOrgId(id, currentCompany.id())
                 .orElseThrow(() -> new NotFoundExceptionClass("Hour set id not found"));
         
@@ -93,13 +95,24 @@ public class HourSetService {
             validateTimeDuration(hoursetRequestDto.getStartWorkTime(), hoursetRequestDto.getEndWorkTime(), workHourSet.getWorkType());
         }
         
+        hourSet.setFlexMinutes(flexWindow(hourSet, workHourSet));
         return hourSetRepository.save(hourSet);
     }
 
     public void deleteHourSetById(Long id){
-        roleService.requirePermission("settings.manage");
+        roleService.requireAnyPermission("attendance.policy", "settings.manage");
         if (hourSetRepository.findByIdAndOrgId(id, currentCompany.id()).isEmpty()) {
             throw new NotFoundExceptionClass("HourSet Id not found");
+        }
+        if (id.equals(currentCompany.organization().getDefaultHourSetId())) {
+            throw new IllegalArgumentException("This is the default schedule for new employees. Choose another default first.");
+        }
+        long inUse = userRepository.findByOrganization_Id(currentCompany.id()).stream()
+                .filter(u -> u.getDefault_work_hour() != null && id.equals(u.getDefault_work_hour().getId()))
+                .count();
+        if (inUse > 0) {
+            throw new IllegalArgumentException(inUse + (inUse == 1 ? " person works" : " people work")
+                    + " this schedule. Move them to another schedule first.");
         }
         hourSetRepository.deleteById(id);
     }
@@ -193,7 +206,7 @@ public class HourSetService {
             long minutes = duration.toMinutes() % 60;
             
             // Validate FULL_TIME: must be at least 8 hours
-            if (workType == WorkType.FULL_TIME) {
+            if (workType == WorkType.FULL_TIME || workType == WorkType.FLEXIBLE) {
                 if (hours < 8) {
                     throw new IllegalArgumentException(
                         String.format("FULL_TIME must be at least 8 hours. Current duration: %dh %dm", hours, minutes)
@@ -248,5 +261,16 @@ public class HourSetService {
         }
         
         throw new DateTimeParseException("Unable to parse time: " + timeString, timeString, 0);
+    }
+
+    /**
+     * A flexible schedule lets people start any time between its start and end time and then work its full
+     * length; the attendance reports read that as a start window as long as the schedule. Other kinds: none.
+     */
+    private Integer flexWindow(HourSet hourSet, WorkHourSet kind) {
+        if (kind == null || kind.getWorkType() != WorkType.FLEXIBLE) return null;
+        LocalTime start = parseTime(hourSet.getStartWorkTime()), end = parseTime(hourSet.getEndWorkTime());
+        long mins = java.time.Duration.between(start, end).toMinutes();
+        return (int) (mins <= 0 ? mins + 24 * 60 : mins);
     }
 }

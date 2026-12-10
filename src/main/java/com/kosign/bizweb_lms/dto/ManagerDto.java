@@ -11,7 +11,7 @@ public class ManagerDto {
 
     private Long managerId;
     private String managerName;
-    private String bizplayId;
+    private String loginId;
     private Integer level;
     private String relationshipType;
 }

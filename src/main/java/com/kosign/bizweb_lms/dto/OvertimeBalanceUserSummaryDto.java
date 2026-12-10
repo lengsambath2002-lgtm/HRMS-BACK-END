@@ -14,7 +14,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OvertimeBalanceUserSummaryDto {
-    private String bizplayId;
+    private String loginId;
     private Integer userCount; // Always 1 for individual user summary
     private Double totalHoursUsed; // Total hours used by this user across all months
     private Integer totalSessions; // Total sessions by this user across all months

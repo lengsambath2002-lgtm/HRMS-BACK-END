@@ -4,7 +4,6 @@ import com.kosign.bizweb_lms.tenant.CompanySettings;
 
 import com.kosign.bizweb_lms.exception.AuthException;
 import com.kosign.bizweb_lms.model.*;
-import com.kosign.bizweb_lms.model.status.JobType;
 import com.kosign.bizweb_lms.model.status.MultiDevice;
 import com.kosign.bizweb_lms.model.status.Role;
 import com.kosign.bizweb_lms.repository.*;
@@ -35,6 +34,8 @@ public class EmployeeService {
 
     private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.org.AssignmentService> assignments;
     private final UserRepository userRepository;
+    private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.overtime.JobTypeService> jobTypes;
+    private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.overtime.OvertimeBalanceService> overtimeBalances;
     private final DepartmentRepository departmentRepository;
     private final LeaveTypeRepository leaveTypeRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
@@ -44,8 +45,6 @@ public class EmployeeService {
     private final UserService userService;
     private final RoleService roleService;
 
-    @Value("${app.default-work-hour-id:3}")
-    private Long defaultWorkHourId;
 
     @Transactional
     public List<Map<String, Object>> list(String query, String status, Long departmentId) {
@@ -56,9 +55,13 @@ public class EmployeeService {
         return userRepository.findByOrganization_IdOrderByIdDesc(orgId).stream()
                 .filter(u -> isBlank(status) || status.equalsIgnoreCase(nvl(u.getActiveStatus(), "Y")))
                 .filter(u -> departmentId == null || (u.getDepartment() != null && departmentId.equals(u.getDepartment().getId())))
-                .filter(u -> q.isEmpty() || contains(u.getFullName(), q) || contains(u.getName(), q) || contains(u.getBizplayId(), q)
+                .filter(u -> q.isEmpty() || contains(u.getFullName(), q) || contains(u.getName(), q) || contains(u.getLoginId(), q)
                         || contains(u.getEmail(), q) || contains(u.getInternalId(), q) || contains(u.getPosition(), q))
-                .map(u -> view(u, logins))
+                .map(u -> {
+                    Map<String, Object> v = new LinkedHashMap<>(view(u, logins));
+                    v.put("self", u.getId().equals(hr.getId())); // the signed-in HR person (cannot deactivate themselves)
+                    return v;
+                })
                 .toList();
     }
 
@@ -83,7 +86,7 @@ public class EmployeeService {
         String email = email(text(body, "email"), true);
 
         User user = new User();
-        user.setBizplayId(userId);
+        user.setLoginId(userId);
         user.setOrganization(company);
         user.setFullName(fullName);
         user.setName(fullName);
@@ -91,7 +94,7 @@ public class EmployeeService {
         user.setActiveStatus("Y");
         user.setAvailableChecking("N");
         user.setMultiDevices(MultiDevice.OFF);
-        user.setJobType(JobType.NON_SW);
+        user.setJobType(jobTypes.getObject().defaultCode(company.getId()));
         user.setRoles(new HashSet<>(Set.of(Role.USER)));
         user.setDefault_work_hour(companySettings.defaultHourSet(company.getId()));
         applyEditableFields(user, body, true);
@@ -99,6 +102,7 @@ public class EmployeeService {
         user.setUpdatedAt(LocalDate.now());
         userRepository.save(user);
         initializeLeaveBalances(user);
+        overtimeBalances.ifAvailable(ob -> ob.addToStartedMonths(user)); // join overtime months already started
         assignments.ifAvailable(as -> as.start(user));
 
         Map<String, Object> result = new LinkedHashMap<>(view(user, Map.of()));
@@ -131,6 +135,13 @@ public class EmployeeService {
         User user = findInMyCompany(id);
         if (!active && user.getId().equals(hr.getId())) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "You cannot deactivate yourself.");
+        }
+        // the company must keep at least one active HR admin, or nobody could manage it any more
+        if (!active && user.getRoles() != null && user.getRoles().contains(com.kosign.bizweb_lms.model.status.Role.HR_ADMIN)
+                && userRepository.findByOrganization_IdOrderByIdDesc(user.getOrganization().getId()).stream()
+                .filter(u -> !u.getId().equals(user.getId()) && "Y".equalsIgnoreCase(nvl(u.getActiveStatus(), "Y")))
+                .noneMatch(u -> u.getRoles() != null && u.getRoles().contains(com.kosign.bizweb_lms.model.status.Role.HR_ADMIN))) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "This is the company's last HR admin. Make someone else HR admin first.");
         }
         user.setActiveStatus(active ? "Y" : "N");
         user.setUpdatedBy(hr);
@@ -202,7 +213,7 @@ public class EmployeeService {
     private Map<String, Object> view(User u, Map<String, String> logins) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", u.getId());
-        m.put("userId", u.getBizplayId());
+        m.put("userId", u.getLoginId());
         m.put("fullName", nvl(u.getFullName(), u.getName()));
         m.put("email", u.getEmail());
         m.put("phone", u.getPhone());
@@ -221,8 +232,8 @@ public class EmployeeService {
         m.put("roleName", role == null ? null : role.getName());
         m.put("baseRole", role == null ? null : role.getBaseRole().name());
         m.put("activeStatus", nvl(u.getActiveStatus(), "Y"));
-        m.put("loginStatus", u.getBizplayId() == null ? "NO_LOGIN"
-                : logins.getOrDefault(u.getBizplayId().toLowerCase(), "NO_LOGIN"));
+        m.put("loginStatus", u.getLoginId() == null ? "NO_LOGIN"
+                : logins.getOrDefault(u.getLoginId().toLowerCase(), "NO_LOGIN"));
         m.put("updatedAt", u.getUpdatedAt());
         return m;
     }
@@ -247,11 +258,16 @@ public class EmployeeService {
 
     private void initializeLeaveBalances(User user) {
         int year = DateUtils.getCurrentYear();
+        // same start and expiry as the colleagues' balances, when HR generated the year for a period
+        LeaveBalance period = leaveBalanceRepository
+                .findFirstByYearAndUser_Organization_IdAndValidUntilNotNull(year, CompanySettings.orgOf(user)).orElse(null);
         for (LeaveType leaveType : companySettings.leaveTypesFor(CompanySettings.orgOf(user))) {
             leaveBalanceRepository.save(LeaveBalance.builder()
                     .user(user)
                     .leaveType(leaveType)
                     .year(year)
+                    .validFrom(period == null ? null : period.getValidFrom())
+                    .validUntil(period == null ? null : period.getValidUntil())
                     .balanceDay(companySettings.defaultDays(CompanySettings.orgOf(user), leaveType))
                     .build());
         }

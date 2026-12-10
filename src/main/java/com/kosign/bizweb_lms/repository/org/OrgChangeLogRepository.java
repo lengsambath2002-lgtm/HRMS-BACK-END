@@ -7,5 +7,8 @@ import java.util.List;
 
 public interface OrgChangeLogRepository extends JpaRepository<OrgChangeLog, Long> {
     List<OrgChangeLog> findByOrgIdOrderByCreatedAtDescIdDesc(String orgId, Pageable page);
+
+    /** Organization changes only (other areas, e.g. the calendar, are left out). */
+    List<OrgChangeLog> findByOrgIdAndEntityTypeNotOrderByCreatedAtDescIdDesc(String orgId, String excludedType, Pageable page);
     List<OrgChangeLog> findByOrgIdAndEntityTypeAndEntityIdOrderByCreatedAtDescIdDesc(String orgId, String entityType, Long entityId);
 }

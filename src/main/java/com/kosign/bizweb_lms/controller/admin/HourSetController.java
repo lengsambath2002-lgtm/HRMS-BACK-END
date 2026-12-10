@@ -120,6 +120,11 @@ public class HourSetController {
                     null,
                     LocalDateTime.now()
             ),HttpStatus.OK);
+        }catch (com.kosign.bizweb_lms.exception.AuthException e){
+            throw e;
+        }catch (IllegalArgumentException e){
+            return new ResponseEntity<>(new ApiResponse<>(false, HttpStatus.BAD_REQUEST.value(), e.getMessage(), null, LocalDateTime.now()),
+                    HttpStatus.BAD_REQUEST);
         }catch (Exception e){
             return new ResponseEntity<>(new ApiResponse<>(
                     false,

@@ -321,7 +321,7 @@ public class DeviceService {
         if (newDevice.getStatus() == DeviceStatus.PENDING) {
             try {
                 List<User> hrAdmins = userRepository.findAllByRolesAndOrganization_Id(Role.HR_ADMIN, orgId);
-                String subject = "[WeHR] New mobile device pending approval";
+                String subject = "[CO-HR] New mobile device pending approval";
                 Map<String, Object> model = new HashMap<>();
                 model.put("userFullName", user.getFullName());
                 model.put("userId", user.getId());
@@ -475,7 +475,7 @@ public class DeviceService {
                     String to = (deviceUser.getEmail() != null && !deviceUser.getEmail().isBlank())
                             ? deviceUser.getEmail()
                             : null;
-                    String subject = "[WeHR] Your mobile device has been approved";
+                    String subject = "[CO-HR] Your mobile device has been approved";
                     Map<String, Object> model = new HashMap<>();
                     model.put("userFullName", deviceUser.getFullName());
                     model.put("deviceId", deviceSession.getDeviceId());

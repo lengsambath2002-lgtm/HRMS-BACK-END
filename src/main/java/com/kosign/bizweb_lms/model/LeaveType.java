@@ -20,4 +20,15 @@ public class LeaveType {
     private Double defaultBalanceDay;
     @Column(nullable = false)
     private String description;
+
+    /** Null for the standard types every company has; set for a type one company added itself. */
+    @Column(name = "org_id", length = 64)
+    private String orgId;
+
+    public LeaveType(String id, String name, Double defaultBalanceDay, String description) {
+        this.id = id;
+        this.name = name;
+        this.defaultBalanceDay = defaultBalanceDay;
+        this.description = description;
+    }
 }

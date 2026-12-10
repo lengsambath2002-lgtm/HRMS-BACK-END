@@ -126,7 +126,7 @@ public class OrgUnitService {
         String query = q == null ? "" : q.trim().toLowerCase();
         return activeUsers(orgId).stream()
                 .filter(u -> query.isEmpty()
-                        || contains(u.getFullName(), query) || contains(u.getBizplayId(), query)
+                        || contains(u.getFullName(), query) || contains(u.getLoginId(), query)
                         || contains(u.getEmail(), query) || contains(u.getPosition(), query))
                 .sorted(Comparator.comparing(u -> Optional.ofNullable(u.getFullName()).orElse("")))
                 .map(u -> person(u, tree))
@@ -385,7 +385,7 @@ public class OrgUnitService {
                 : userRepository.findById(d.getHeadUserId()).orElse(null);
         n.put("head", head == null ? null : Map.of(
                 "id", head.getId(),
-                "name", Optional.ofNullable(head.getFullName()).orElse(head.getBizplayId()),
+                "name", Optional.ofNullable(head.getFullName()).orElse(head.getLoginId()),
                 "position", Optional.ofNullable(head.getPosition()).orElse(""),
                 "photo", Optional.ofNullable(head.getProfilePhoto()).orElse("")));
         return n;
@@ -394,8 +394,8 @@ public class OrgUnitService {
     private Map<String, Object> person(User u, OrgSupport.Tree tree) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("id", u.getId());
-        p.put("loginId", u.getBizplayId());
-        p.put("name", Optional.ofNullable(u.getFullName()).orElse(u.getBizplayId()));
+        p.put("loginId", u.getLoginId());
+        p.put("name", Optional.ofNullable(u.getFullName()).orElse(u.getLoginId()));
         p.put("position", u.getPosition());
         p.put("email", u.getEmail());
         p.put("photo", u.getProfilePhoto());

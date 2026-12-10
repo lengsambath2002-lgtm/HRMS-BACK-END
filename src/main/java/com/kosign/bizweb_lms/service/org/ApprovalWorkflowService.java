@@ -67,8 +67,8 @@ public class ApprovalWorkflowService {
                     .filter(x -> x.getOrganization() != null && orgId.equals(x.getOrganization().getId()))
                     .filter(x -> !"N".equals(x.getActiveStatus()));
             if (u.isEmpty()) continue;
-            out.add(new ManagerDto(u.get().getId(), Optional.ofNullable(u.get().getFullName()).orElse(u.get().getBizplayId()),
-                    u.get().getBizplayId(), level, "workflow-level-" + level));
+            out.add(new ManagerDto(u.get().getId(), Optional.ofNullable(u.get().getFullName()).orElse(u.get().getLoginId()),
+                    u.get().getLoginId(), level, "workflow-level-" + level));
             level++;
         }
         return out;
@@ -159,7 +159,7 @@ public class ApprovalWorkflowService {
         OrgSupport.Tree tree = support.tree(orgId);
         Map<Long, String> names = new HashMap<>();
         userRepository.findByOrganization_IdOrderByIdDesc(orgId).forEach(u ->
-                names.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getBizplayId())));
+                names.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getLoginId())));
         return workflowRepository.findByOrgIdOrderByRequestTypeAscIdAsc(orgId).stream().map(wf -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", wf.getId());
@@ -256,7 +256,7 @@ public class ApprovalWorkflowService {
         String orgId = support.orgId();
         Map<Long, String> names = new HashMap<>();
         userRepository.findByOrganization_IdOrderByIdDesc(orgId).forEach(u ->
-                names.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getBizplayId())));
+                names.put(u.getId(), Optional.ofNullable(u.getFullName()).orElse(u.getLoginId())));
         LocalDate today = LocalDate.now();
         return delegationRepository.findByOrgIdOrderByStartDateDesc(orgId).stream().map(d -> {
             Map<String, Object> m = new LinkedHashMap<>();

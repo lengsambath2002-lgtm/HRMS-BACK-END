@@ -12,9 +12,7 @@ import java.util.List;
 
 @Entity
 @Data
-@Table(name = "work_hour_set", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"org_id", "work_type"})
-})
+@Table(name = "work_hour_set")
 @AllArgsConstructor
 @NoArgsConstructor
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
@@ -26,6 +24,10 @@ public class WorkHourSet {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private WorkType workType;
+
+    /** The company's own name for this kind (e.g. "Night shift"); null shows the base (Full time / Part time). */
+    @Column(name = "name", length = 80)
+    private String name;
     /** Company this row belongs to (organization.id). */
     @Column(name = "org_id", length = 64)
     private String orgId;

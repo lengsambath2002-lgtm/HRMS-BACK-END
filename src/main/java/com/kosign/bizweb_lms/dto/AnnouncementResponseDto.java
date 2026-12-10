@@ -37,8 +37,8 @@ public class AnnouncementResponseDto {
     @Schema(description = "Created by user's full name", example = "John Doe")
     private String createdBy;
     
-    @Schema(description = "Created by user's bizplay ID", example = "john.doe")
-    private String createdByBizplayId;
+    @Schema(description = "Created by user's login ID", example = "john.doe")
+    private String createdByLoginId;
     
     @Schema(description = "Whether the announcement is active", example = "true")
     private Boolean isActive;

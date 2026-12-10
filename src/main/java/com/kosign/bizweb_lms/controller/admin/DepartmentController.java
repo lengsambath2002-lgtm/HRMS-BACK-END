@@ -19,6 +19,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DepartmentController {
     private final DepartmentService departmentService;
+    private final com.kosign.bizweb_lms.tenant.CurrentCompany currentCompany;
 
     @GetMapping("/organization/{organizationId}")
     @Operation(summary = "Get departments by organization", description = "Retrieves all departments belonging to a specific organization")
@@ -71,10 +72,11 @@ public class DepartmentController {
     @Operation(summary = "Check department existence", description = "Checks if a department with the given name exists in the specified organization")
     public ResponseEntity<ApiResponse<Boolean>> checkDepartmentExists(
             @RequestParam String name,
-            @RequestParam String organizationId) {
+            @RequestParam(required = false) String organizationId) {
         try {
+            // Always the signed-in user's company; organizationId is ignored (kept for older clients)
             Organization organization = new Organization();
-            organization.setId(organizationId);
+            organization.setId(currentCompany.id());
 
             boolean exists = departmentService.departmentExistsInOrganization(name, organization);
 
@@ -97,12 +99,13 @@ public class DepartmentController {
     }
 
 
-    @GetMapping("/count/{organizationId}")
+    @GetMapping({"/count", "/count/{organizationId}"})
     @Operation(summary = "Count departments in organization", description = "Returns the total count of departments in a specific organization")
-    public ResponseEntity<ApiResponse<Long>> countDepartmentsInOrganization(@PathVariable String organizationId) {
+    public ResponseEntity<ApiResponse<Long>> countDepartmentsInOrganization(@PathVariable(required = false) String organizationId) {
         try {
+            // Always the signed-in user's company; the path value is ignored (kept for older clients)
             Organization organization = new Organization();
-            organization.setId(organizationId);
+            organization.setId(currentCompany.id());
 
             long count = departmentService.countDepartmentsInOrganization(organization);
 

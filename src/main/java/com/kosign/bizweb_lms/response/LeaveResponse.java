@@ -13,7 +13,7 @@ public class LeaveResponse {
     private String reason;
     private WorkShift startShift;
     private WorkShift endShift;
-    private List<String> approverBizplayId;
-    //    private List<String> referrerBizplayIds;
-    private String referrerBizplayIds;
+    private List<String> approverLoginId;
+    //    private List<String> referrerLoginIds;
+    private String referrerLoginIds;
 }

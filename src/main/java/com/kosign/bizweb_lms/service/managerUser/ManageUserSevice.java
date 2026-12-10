@@ -40,7 +40,7 @@ public class ManageUserSevice {
                 .map(mu -> new ManagerDto(
                         mu.getManager().getId(),
                         mu.getManager().getName(),
-                        mu.getManager().getBizplayId(),
+                        mu.getManager().getLoginId(),
                         mu.getManagerLevel(),
                         "LEVEL-" + mu.getManagerLevel()
                 ))
@@ -71,9 +71,9 @@ public class ManageUserSevice {
                 );
             }
 
-            if (!managers.add(req.getManagerBizplayId())) {
+            if (!managers.add(req.getManagerLoginId())) {
                 throw new IllegalArgumentException(
-                        "Manager " + req.getManagerBizplayId() +
+                        "Manager " + req.getManagerLoginId() +
                                 " cannot be assigned multiple times"
                 );
             }
@@ -83,10 +83,10 @@ public class ManageUserSevice {
 
     @Transactional
     public List<ManagerUserDto> assignManagers(
-            List<String> bizplayIds,
+            List<String> loginIds,
             List<AssignManagerLevelRequest> requests
     ) throws Exception {
-        List<User> users = userRepository.findAllByBizplayIdInAndOrganization_Id(bizplayIds, currentCompany.id());
+        List<User> users = userRepository.findAllByLoginIdInAndOrganization_Id(loginIds, currentCompany.id());
 
         if (users.isEmpty()) {
             throw new NotFoundExceptionClass("User not found");
@@ -97,7 +97,7 @@ public class ManageUserSevice {
             for (User user : users) {
                 deleteAllManagers(user);
             }
-            return getUserWithManagersDto(bizplayIds);
+            return getUserWithManagersDto(loginIds);
         }
 
         // 🔐 Validate duplicate levels
@@ -106,15 +106,15 @@ public class ManageUserSevice {
         // 🔐 Load and validate managers ONCE
         Map<String, User> managerMap = new HashMap<>();
         for (AssignManagerLevelRequest req : requests) {
-            User manager = currentCompany.ownUserByLoginId(req.getManagerBizplayId())
+            User manager = currentCompany.ownUserByLoginId(req.getManagerLoginId())
                     .orElseThrow(() -> new NotFoundExceptionClass("Manager not found"));
 
             if (!manager.getRoles().contains(Role.MANAGER_ADMIN)) {
                 throw new IllegalArgumentException(
-                        "User " + req.getManagerBizplayId() + " is not MANAGER ADMIN"
+                        "User " + req.getManagerLoginId() + " is not MANAGER ADMIN"
                 );
             }
-            managerMap.put(req.getManagerBizplayId(), manager);
+            managerMap.put(req.getManagerLoginId(), manager);
         }
 
         // 🔁 Process EACH user independently
@@ -136,7 +136,7 @@ public class ManageUserSevice {
             for (AssignManagerLevelRequest req : requests) {
                 requestedLevels.add(req.getLevel());
 
-                User manager = managerMap.get(req.getManagerBizplayId());
+                User manager = managerMap.get(req.getManagerLoginId());
 
                 // 🔁 Replace manager at same level
                 ManageUser existingAtLevel = levelMap.get(req.getLevel());
@@ -176,13 +176,13 @@ public class ManageUserSevice {
                     .forEach(mu -> mu.setEnabled(false));
         }
 
-        return getUserWithManagersDto(bizplayIds);
+        return getUserWithManagersDto(loginIds);
     }
 
     @Transactional
-    public List<ManagerUserDto> updateAssignManagers(List<String> bizplayIds, List<AssignManagerLevelRequest> requests) throws Exception {
+    public List<ManagerUserDto> updateAssignManagers(List<String> loginIds, List<AssignManagerLevelRequest> requests) throws Exception {
         // 1️⃣ Load all users
-        List<User> users = userRepository.findAllByBizplayIdInAndOrganization_Id(bizplayIds, currentCompany.id());
+        List<User> users = userRepository.findAllByLoginIdInAndOrganization_Id(loginIds, currentCompany.id());
         if (users.isEmpty()) {
             throw new NotFoundExceptionClass("No users found for given IDs");
         }
@@ -192,7 +192,7 @@ public class ManageUserSevice {
             for (User user : users) {
                 deleteAllManagers(user);
             }
-            return getUserWithManagersDto(bizplayIds);
+            return getUserWithManagersDto(loginIds);
         }
 
         // 3️⃣ Validate duplicates in request
@@ -201,16 +201,16 @@ public class ManageUserSevice {
         // 4️⃣ Preload managers once
         Map<String, User> managerMap = new HashMap<>();
         for (AssignManagerLevelRequest req : requests) {
-            User manager = currentCompany.ownUserByLoginId(req.getManagerBizplayId())
+            User manager = currentCompany.ownUserByLoginId(req.getManagerLoginId())
                     .orElseThrow(() -> new NotFoundExceptionClass(
-                            "Manager not found: " + req.getManagerBizplayId()));
+                            "Manager not found: " + req.getManagerLoginId()));
 
             if (!manager.getRoles().contains(Role.MANAGER_ADMIN)) {
                 throw new IllegalArgumentException(
-                        "User " + req.getManagerBizplayId() + " is not MANAGER ADMIN"
+                        "User " + req.getManagerLoginId() + " is not MANAGER ADMIN"
                 );
             }
-            managerMap.put(req.getManagerBizplayId(), manager);
+            managerMap.put(req.getManagerLoginId(), manager);
         }
 
         // 5️⃣ Process each user independently
@@ -232,7 +232,7 @@ public class ManageUserSevice {
             for (AssignManagerLevelRequest req : requests) {
                 requestedLevels.add(req.getLevel());
 
-                User manager = managerMap.get(req.getManagerBizplayId());
+                User manager = managerMap.get(req.getManagerLoginId());
 
                 // 🔁 Replace manager at same level
                 ManageUser existingAtLevel = levelMap.get(req.getLevel());
@@ -273,7 +273,7 @@ public class ManageUserSevice {
             manageUseRepository.saveAll(existingAssignments);
         }
 
-        return getUserWithManagersDto(bizplayIds);
+        return getUserWithManagersDto(loginIds);
     }
     /**
      * Update specific manager (first manager and second manager)
@@ -356,7 +356,7 @@ public class ManageUserSevice {
         ManagerUserDto managerUserDto = new ManagerUserDto();
         managerUserDto.setUserId(user.getId());
         managerUserDto.setUserName(user.getName());
-        managerUserDto.setBizplayId(user.getBizplayId());
+        managerUserDto.setLoginId(user.getLoginId());
 
         // Use FindLevelManager to build the complete hierarchical manager chain
         List<ManagerDto> managerDtos = findLevelManager.getAllManagers(user);
@@ -365,8 +365,8 @@ public class ManageUserSevice {
         return managerUserDto;
     }
 
-    public List<ManagerUserDto> getUserWithManagersDto(List<String> bizplayId) throws Exception {
-        List<User> userList = userRepository.findAllByBizplayIdInAndOrganization_Id(bizplayId, currentCompany.id());
+    public List<ManagerUserDto> getUserWithManagersDto(List<String> loginId) throws Exception {
+        List<User> userList = userRepository.findAllByLoginIdInAndOrganization_Id(loginId, currentCompany.id());
 
         if (userList.isEmpty()) {
             throw new NotFoundExceptionClass("User not found");
@@ -379,7 +379,7 @@ public class ManageUserSevice {
 
             dto.setUserId(user.getId());
             dto.setUserName(user.getName());
-            dto.setBizplayId(user.getBizplayId());
+            dto.setLoginId(user.getLoginId());
 
             List<ManagerDto> managerDtos = findLevelManager.getAllManagers(user);
             dto.setManagers(managerDtos);
@@ -423,7 +423,7 @@ public class ManageUserSevice {
         ManageUserSummary managerUserDto = new ManageUserSummary();
         managerUserDto.setUserId(user.getId());
         managerUserDto.setUserName(user.getName());
-        managerUserDto.setBizplayId(user.getBizplayId());
+        managerUserDto.setLoginId(user.getLoginId());
         com.kosign.bizweb_lms.model.org.ApprovalWorkflow.RequestType type =
                 com.kosign.bizweb_lms.model.org.ApprovalWorkflow.RequestType.LEAVE;
         if (requestType != null && !requestType.isBlank()) {
@@ -447,13 +447,13 @@ public class ManageUserSevice {
                                         && "HR".equals(u.getDepartment().getName()) ? 0 : 1)
                                 .thenComparing(User::getId))
                         .orElseThrow(() -> new NotFoundExceptionClass("Your company has no HR admin."));
-                managerUserDto.setReferrerBizplayId(referrer);
+                managerUserDto.setReferrerLoginId(referrer);
             } catch (Exception e) {
                 throw new RuntimeException("Failed to retrieve HR user: " + e.getMessage(), e);
             }
         } else {
             // For HR_ADMIN users, set themselves as referrer
-            managerUserDto.setReferrerBizplayId(user);
+            managerUserDto.setReferrerLoginId(user);
         }
         managerUserDto.setReffererRemark("This User is able to see your request");
 

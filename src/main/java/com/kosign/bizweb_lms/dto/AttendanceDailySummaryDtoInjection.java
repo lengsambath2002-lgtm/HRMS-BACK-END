@@ -6,7 +6,7 @@ import java.time.LocalTime;
 public interface AttendanceDailySummaryDtoInjection {
     Long getId();
     String getDate();
-    String getBizplayId();
+    String getLoginId();
     String getInternalId();
     String getDepartmentName();
     String getFullName();

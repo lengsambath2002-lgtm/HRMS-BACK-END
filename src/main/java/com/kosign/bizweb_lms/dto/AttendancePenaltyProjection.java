@@ -1,7 +1,7 @@
 package com.kosign.bizweb_lms.dto;
 
 public interface AttendancePenaltyProjection {
-    String getBizplayId();
+    String getLoginId();
     String getInternalId();
     String getDepartmentName();
     String getFullName();

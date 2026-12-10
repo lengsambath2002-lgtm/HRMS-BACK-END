@@ -14,21 +14,21 @@ import java.util.*;
 @Repository
 public interface ManageUseRepository extends JpaRepository<ManageUser,Long> {
 
-    @Query("SELECT m FROM ManageUser m WHERE m.user.bizplayId = :bizplayId")
-    List<ManageUser> findByBizplayId(String bizplayId);
+    @Query("SELECT m FROM ManageUser m WHERE m.user.loginId = :loginId")
+    List<ManageUser> findByLoginId(String loginId);
 
-    @Query("SELECT m FROM ManageUser m WHERE m.user.bizplayId = :bizplayId")
-    List<ManageUser> findByManagerId(List<String> bizplayId);
+    @Query("SELECT m FROM ManageUser m WHERE m.user.loginId = :loginId")
+    List<ManageUser> findByManagerId(List<String> loginId);
 
     @Query("SELECT mu FROM ManageUser mu WHERE mu.user = :user AND mu.enabled = true AND mu.id IN " +
         "(SELECT MIN(mu2.id) FROM ManageUser mu2 WHERE mu2.user = :user AND mu2.enabled = true GROUP BY mu2.manager.id)")
     List<ManageUser> findByUserAndManagerEnabled(@Param("user") User user);
 
-//    @Query("SELECT mu FROM ManageUser mu WHERE mu.user.bizplayId = :bizplayId AND mu.manager.bizplayId = :managerId")
-//    ManageUser findByBizplayIdAndManagerId(@Param("bizplayId") String bizplayId, @Param("managerId") String managerId);
-@Query("SELECT mu FROM ManageUser mu WHERE mu.user.bizplayId = :bizplayId " +
-        "AND mu.manager.bizplayId = :managerId AND mu.enabled = true")
-List<ManageUser> findByBizplayIdAndManagerId(@Param("bizplayId") String bizplayId,
+//    @Query("SELECT mu FROM ManageUser mu WHERE mu.user.loginId = :loginId AND mu.manager.loginId = :managerId")
+//    ManageUser findByLoginIdAndManagerId(@Param("loginId") String loginId, @Param("managerId") String managerId);
+@Query("SELECT mu FROM ManageUser mu WHERE mu.user.loginId = :loginId " +
+        "AND mu.manager.loginId = :managerId AND mu.enabled = true")
+List<ManageUser> findByLoginIdAndManagerId(@Param("loginId") String loginId,
                                              @Param("managerId") String managerId);
 
     @Query("SELECT mu FROM ManageUser mu WHERE mu.user.id = :userId AND mu.manager.id = :managerId AND mu.enabled = true ")
@@ -49,8 +49,8 @@ List<ManageUser> findByBizplayIdAndManagerId(@Param("bizplayId") String bizplayI
 
     @Modifying
     @Transactional
-    @Query("DELETE FROM ManageUser um WHERE um.user.bizplayId = :bizplayId")
-    void deleteByBizplayId(String bizplayId);
+    @Query("DELETE FROM ManageUser um WHERE um.user.loginId = :loginId")
+    void deleteByLoginId(String loginId);
 
     @Query("SELECT mu FROM ManageUser mu WHERE mu.user.id = :userId AND mu.enabled = true")
     List<ManageUser> findByUserId(Long userId);
@@ -74,7 +74,7 @@ List<ManageUser> findByBizplayIdAndManagerId(@Param("bizplayId") String bizplayI
         mu.user_id,
         mu.manager_id,
         u.name,
-        u.bizplay_id
+        u.login_id
     FROM user_manager mu
     JOIN users u ON u.id = mu.manager_id
     WHERE mu.enabled = true
@@ -92,7 +92,7 @@ SELECT
     um.user.id,
     um.manager.id,
     um.manager.name,
-    um.manager.bizplayId,
+    um.manager.loginId,
     um.managerLevel
 FROM ManageUser um
 WHERE um.user.id = :userId

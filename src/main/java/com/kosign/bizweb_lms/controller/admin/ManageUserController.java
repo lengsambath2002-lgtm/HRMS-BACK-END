@@ -29,14 +29,14 @@ public class ManageUserController {
     private final ManageUserSevice manageUserSevice;
     private final UserService userService;
 
-    @PostMapping("/{bizplayId}/assign-managers")
-    @Operation(summary = "Assign managers to user", description = "Assigns one or more managers to a user by bizplay ID")
+    @PostMapping("/{loginId}/assign-managers")
+    @Operation(summary = "Assign managers to user", description = "Assigns one or more managers to a user by login ID")
     public ResponseEntity<ApiResponse<List<ManagerUserDto>>> assignManagers(
-            @PathVariable List<String> bizplayId,
+            @PathVariable List<String> loginId,
             @RequestBody(required = false) List<AssignManagerLevelRequest> requests) throws Exception{
         // Filter out invalid/default requests
         List<AssignManagerLevelRequest> validRequests = filterValidRequests(requests);
-        List<ManagerUserDto> assignments = manageUserSevice.assignManagers(bizplayId, validRequests);
+        List<ManagerUserDto> assignments = manageUserSevice.assignManagers(loginId, validRequests);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -46,14 +46,14 @@ public class ManageUserController {
         ), HttpStatus.OK);
     }
 
-    @PutMapping("/{bizplayId}/assign-managers")
-    @Operation(summary = "Update manager assignments", description = "Updates the manager assignments for a user by bizplay ID")
+    @PutMapping("/{loginId}/assign-managers")
+    @Operation(summary = "Update manager assignments", description = "Updates the manager assignments for a user by login ID")
     public ResponseEntity<ApiResponse<List<ManagerUserDto>>> updateAssignManagers(
-            @PathVariable List<String> bizplayId,
+            @PathVariable List<String> loginId,
             @RequestBody(required = false) List<AssignManagerLevelRequest> requests) throws Exception {
             // Filter out invalid/default requests
             List<AssignManagerLevelRequest> validRequests = filterValidRequests(requests);
-            List<ManagerUserDto> managerUserDto = manageUserSevice.updateAssignManagers(bizplayId, validRequests);
+            List<ManagerUserDto> managerUserDto = manageUserSevice.updateAssignManagers(loginId, validRequests);
             return new ResponseEntity<>(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -67,7 +67,7 @@ public class ManageUserController {
     /**
      * Filters out invalid or default request values
      * Removes requests where:
-     * - managerBizplayId is null, empty, or equals "string" (default placeholder)
+     * - managerLoginId is null, empty, or equals "string" (default placeholder)
      * - level is null or equals 0 (default/invalid value)
      */
     private List<AssignManagerLevelRequest> filterValidRequests(List<AssignManagerLevelRequest> requests) {
@@ -78,13 +78,13 @@ public class ManageUserController {
         List<AssignManagerLevelRequest> validRequests = requests.stream()
                 .filter(req -> req != null)
                 .filter(req -> {
-                    String managerBizplayId = req.getManagerBizplayId();
+                    String managerLoginId = req.getManagerLoginId();
                     Integer level = req.getLevel();
                     
-                    // Check if managerBizplayId is valid (not null, not empty, not "string")
-                    boolean isValidManagerId = managerBizplayId != null 
-                            && !managerBizplayId.trim().isEmpty() 
-                            && !managerBizplayId.equals("string");
+                    // Check if managerLoginId is valid (not null, not empty, not "string")
+                    boolean isValidManagerId = managerLoginId != null 
+                            && !managerLoginId.trim().isEmpty() 
+                            && !managerLoginId.equals("string");
                     
                     // Check if level is valid (not null, not 0)
                     boolean isValidLevel = level != null && level > 0;
@@ -121,15 +121,15 @@ public class ManageUserController {
         }
     }
 
-    @GetMapping("/{bizplayId}/managers")
-    @Operation(summary = "Get user with managers", description = "Retrieves a user and their assigned managers by bizplay ID")
-    public ResponseEntity<ApiResponse<List<ManagerUserDto>>> getUserWithManagers(@PathVariable List<String> bizplayId) throws Exception {
+    @GetMapping("/{loginId}/managers")
+    @Operation(summary = "Get user with managers", description = "Retrieves a user and their assigned managers by login ID")
+    public ResponseEntity<ApiResponse<List<ManagerUserDto>>> getUserWithManagers(@PathVariable List<String> loginId) throws Exception {
 
-        List<ManagerUserDto> userWithManagers = manageUserSevice.getUserWithManagersDto(bizplayId);
+        List<ManagerUserDto> userWithManagers = manageUserSevice.getUserWithManagersDto(loginId);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
-                "Get managerUser by bizplayid successfully",
+                "Get managerUser by loginid successfully",
                 userWithManagers,
                 LocalDateTime.now()
         ), HttpStatus.OK);

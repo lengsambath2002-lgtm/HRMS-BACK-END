@@ -1,7 +1,6 @@
 package com.kosign.bizweb_lms.controller.admin;
 
 import com.google.api.gax.rpc.NotFoundException;
-import com.kosign.bizweb_lms.dto.EmplCompareSummaryDto;
 import com.kosign.bizweb_lms.dto.UserDto;
 import com.kosign.bizweb_lms.model.status.Role;
 import com.kosign.bizweb_lms.model.User;
@@ -35,21 +34,6 @@ public class UserManagementController {
     private final DepartmentService departmentService;
     private final ContractService contractService;
 
-    @GetMapping("/compare/{organizationId}")
-    @Operation(summary = "Compare all users by organization", description = "Calls external compare API for each user in the organization. Use before sync to see which users have changes (isChanged=Y, emplInfo with data). Requires Authorization header.")
-    public ResponseEntity<ApiResponse<List<EmplCompareSummaryDto>>> compareAllUsersByOrganization(
-            @PathVariable String organizationId
-    ) {
-        List<EmplCompareSummaryDto> list = userService.compareAllUsersByOrganizationId(organizationId);
-        return ResponseEntity.ok(new ApiResponse<>(
-                true,
-                HttpStatus.OK.value(),
-                "Compare all users successfully.",
-                list,
-                LocalDateTime.now()
-        ));
-    }
-
     @PostMapping("/sync")
     @Operation(summary = "Sync users", description = "Creates a login account (no password yet) for every employee that has none. Employee data is maintained in HRMS; there is no external directory to pull from.")
     public ResponseEntity<String> syncUsers() {
@@ -57,35 +41,11 @@ public class UserManagementController {
         return ResponseEntity.ok("User sync completed. " + created + " new login account(s) created.");
     }
 
-        @GetMapping("/initialize")
-    @Operation(summary = "Initialize users", description = "Initializes user data from external system")
-    public ResponseEntity<ApiResponse<String>>  initializeUsers() {
-
-            try {
-                userService.initializeUsers();
-                return new ResponseEntity<>(new ApiResponse<>(
-                        true,
-                    HttpStatus.OK.value(),
-                        "Get User Initializer  successfully",
-                        null,
-                        LocalDateTime.now()
-                ), HttpStatus.OK);
-            } catch (Exception e) {
-                return new ResponseEntity<>(new ApiResponse<>(
-                        false,
-                        HttpStatus.INTERNAL_SERVER_ERROR.value(),
-                        "Fail to Initializer User: " + e.getMessage(),
-                        null,
-                        LocalDateTime.now()
-                ), HttpStatus.INTERNAL_SERVER_ERROR);
-            }
-    }
-
-    @GetMapping("/userRoles/{bizplayId}/{organizationId}")
+    @GetMapping("/userRoles/{loginId}/{organizationId}")
    @Operation(summary = "Get user roles", description = "Retrieves user roles for a specific user in an organization")
-   public ResponseEntity<ApiResponse<UserRole>>getAllUserRole(@PathVariable("bizplayId") String bizplayId, @PathVariable("organizationId")String organizationId){
+   public ResponseEntity<ApiResponse<UserRole>>getAllUserRole(@PathVariable("loginId") String loginId, @PathVariable("organizationId")String organizationId){
         try {
-            UserRole userRole = userService.getUserRoleInMyCompany(bizplayId, organizationId);
+            UserRole userRole = userService.getUserRoleInMyCompany(loginId, organizationId);
             return new ResponseEntity<>(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -241,10 +201,10 @@ public class UserManagementController {
         }
     }
 
-    @PutMapping("/update/user/{bizplayIds}/role/{role}")
+    @PutMapping("/update/user/{loginIds}/role/{role}")
     @Operation(summary = "Update user role", description = "Updates the role(s) for a specific user")
-    public ResponseEntity<ApiResponse<List<UserDto>>>updateRole(@PathVariable List<String> bizplayIds, @PathVariable Set<Role> role){
-        List<UserDto> updateRole= userService.updateRole(bizplayIds,role);
+    public ResponseEntity<ApiResponse<List<UserDto>>>updateRole(@PathVariable List<String> loginIds, @PathVariable Set<Role> role){
+        List<UserDto> updateRole= userService.updateRole(loginIds,role);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -324,7 +284,7 @@ public class UserManagementController {
     }
 
     @PostMapping("/insert_user")
-    @Operation(summary = "Insert approved user", description = "Inserts a new user from Kosign system with approval")
+    @Operation(summary = "Insert approved user", description = "Creates (or re-activates) an employee in the signed-in HR admin's company when HR approves a sign-up request")
     public ResponseEntity<ApiResponse<User>> insertUserApproved(@RequestBody KosignUserDTO kosignUserDTO) throws Exception {
         User user = userService.insertUserApproved(kosignUserDTO);
         return ResponseEntity.ok(

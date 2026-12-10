@@ -14,7 +14,7 @@ public class LeaveRequestDTO {
     private String reason;
     private WorkShift startShift;
     private WorkShift endShift;
-    private List<String> approverBizplayId;
-    private String referrerBizplayIds;
+    private List<String> approverLoginId;
+    private String referrerLoginIds;
     private String file;
 }

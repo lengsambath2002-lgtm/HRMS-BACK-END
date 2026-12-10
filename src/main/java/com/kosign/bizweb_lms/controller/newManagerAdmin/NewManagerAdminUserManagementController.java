@@ -48,10 +48,10 @@ public class NewManagerAdminUserManagementController {
         ), HttpStatus.OK);
     }
 
-    @PutMapping("remove-user/{bizplayId}")
-    @Operation(summary = "Remove user", description = "Deactivates a user by updating their active status using bizplay ID")
-    public ResponseEntity<ApiResponse<String>> removeUser(@PathVariable("bizplayId") String bizplayId) {
-        userService.removeUserByUpdateActiveStatus(bizplayId);
+    @PutMapping("remove-user/{loginId}")
+    @Operation(summary = "Remove user", description = "Deactivates a user by updating their active status using login ID")
+    public ResponseEntity<ApiResponse<String>> removeUser(@PathVariable("loginId") String loginId) {
+        userService.removeUserByUpdateActiveStatus(loginId);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),

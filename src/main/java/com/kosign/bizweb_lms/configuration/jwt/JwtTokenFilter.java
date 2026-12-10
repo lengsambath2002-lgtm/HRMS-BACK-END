@@ -125,7 +125,7 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 log.debug("JWT token has expired");
                 username = null;
             } catch (JwtException | IllegalArgumentException e) {
-                // Malformed token or one not signed by this server (e.g. an old BizWeb token)
+                // Malformed token or one not signed by this server
                 log.debug("Rejected JWT token: {}", e.getMessage());
                 username = null;
             }

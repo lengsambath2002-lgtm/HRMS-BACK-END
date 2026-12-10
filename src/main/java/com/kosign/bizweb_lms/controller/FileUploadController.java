@@ -57,8 +57,12 @@ public class FileUploadController {
     private final CurrentCompany currentCompany;
     private final OrganizationRepository organizationRepository;
 
-    /** Company whose files are stored without a company prefix (uploaded before companies were separated). */
-    private static final String LEGACY_FILES_COMPANY = "UTLZ_590";
+    /**
+     * Company that owns files stored without a company prefix (uploaded before companies were
+     * separated). Empty = no such files: unprefixed files belong to nobody.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.storage.legacy-files-company:}")
+    private String legacyFilesCompany;
 
     @GetMapping("/list")
     @Operation(summary = "List uploaded files", description = "Returns filenames only; clients build URLs using base URL + context-path + /files/{filename}.")
@@ -124,11 +128,11 @@ public class FileUploadController {
      * New uploads are stored as "{companyId}_{name}". Files without any company prefix were uploaded
      * before companies were separated and belong to the original company.
      */
-    private static boolean belongsToCompany(String filename, String companyId, List<String> companyPrefixes) {
+    private boolean belongsToCompany(String filename, String companyId, List<String> companyPrefixes) {
         if (filename == null || companyId == null) return false;
         String own = companyId.replaceAll("[^A-Za-z0-9_\\-]", "_") + "_";
         if (filename.startsWith(own)) return true;
-        if (!LEGACY_FILES_COMPANY.equals(companyId)) return false;
+        if (legacyFilesCompany == null || legacyFilesCompany.isBlank() || !legacyFilesCompany.trim().equals(companyId)) return false;
         return companyPrefixes.stream().noneMatch(filename::startsWith);
     }
 
@@ -217,7 +221,7 @@ public class FileUploadController {
         try {
             var user = userService.getLoggedInUser();
             if (user.getName() != null && !user.getName().isBlank()) return user.getName();
-            if (user.getBizplayId() != null && !user.getBizplayId().isBlank()) return user.getBizplayId();
+            if (user.getLoginId() != null && !user.getLoginId().isBlank()) return user.getLoginId();
             if (user.getFullName() != null && !user.getFullName().isBlank()) return user.getFullName();
         } catch (Exception e) {
             log.debug("No logged-in user for upload; using default username");

@@ -6,7 +6,7 @@ import lombok.Data;
 @Data
 @AllArgsConstructor
 public class AttendanceLedgerDto {
-    private String bizplayId;
+    private String loginId;
     private String internalId;
     private String departmentName;
     private String fullName;

@@ -43,4 +43,8 @@ public class Attendance {
         scans.add(new AttendanceScan(scanTime, scanStatus));
     }
 
+    public void addScan(LocalTime scanTime, ScanStatus scanStatus, String source, String sourceRef) {
+        scans.add(new AttendanceScan(scanTime, scanStatus, source, sourceRef));
+    }
+
 }

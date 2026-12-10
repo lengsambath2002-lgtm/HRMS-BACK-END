@@ -42,7 +42,7 @@ public class DtoConverter {
         dto.setPosition(user.getPosition());
         dto.setJobType(user.getJobType() != null ? user.getJobType() : null);
         dto.setDefaultWorkHour(user.getDefault_work_hour());
-        dto.setBizplayId(user.getBizplayId());
+        dto.setLoginId(user.getLoginId());
         dto.setRole(user.getRoles());
         dto.setPhone(user.getPhone());
         dto.setProfilePhoto(user.getProfilePhoto());
@@ -58,7 +58,7 @@ public class DtoConverter {
                 ManagerUserDto managerUserDto = new ManagerUserDto();
                 managerUserDto.setUserId(user.getId());
                 managerUserDto.setUserName(user.getName());
-                managerUserDto.setBizplayId(user.getBizplayId());
+                managerUserDto.setLoginId(user.getLoginId());
                 
                 List<ManagerDto> managerDtos = findLevelManager.getAllManagers(user);
                 managerUserDto.setManagers(managerDtos);

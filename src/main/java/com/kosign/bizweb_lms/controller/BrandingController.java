@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 public class BrandingController {
 
     private static final Pattern COLOR = Pattern.compile("^#[0-9A-Fa-f]{6}$");
+    private static final Pattern DOMAIN = Pattern.compile("^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$");
     private static final Pattern LOGO = Pattern.compile("^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$");
     /** About 300 KB of image. */
     private static final int MAX_LOGO_CHARS = 400_000;
@@ -33,6 +34,7 @@ public class BrandingController {
     private final CurrentCompany currentCompany;
     private final OrganizationRepository organizationRepository;
     private final RoleService roleService;
+    private final com.kosign.bizweb_lms.tenant.CompanySettings companySettings;
 
     @GetMapping("/v1/company/branding")
     @Operation(summary = "Name, code, logo and colour of my company (any signed-in employee)")
@@ -42,7 +44,8 @@ public class BrandingController {
 
     @PutMapping("/v1/company/branding")
     @Transactional
-    @Operation(summary = "Set logo (data URL, or empty to remove) and/or brandColor (#RRGGBB); needs settings.manage")
+    @Operation(summary = "Set logo and/or icon (data URL, or empty to remove), brandColor (#RRGGBB) and/or googleDomains "
+            + "(email domains allowed for Sign in with Google; empty = any); needs settings.manage")
     public ResponseEntity<ApiResponse<Map<String, Object>>> update(@RequestBody Map<String, Object> body) {
         String orgId = roleService.requirePermission("settings.manage").getOrganization().getId();
         Organization o = company(orgId);
@@ -56,6 +59,16 @@ public class BrandingController {
                 o.setLogo(logo);
             }
         }
+        if (body.containsKey("icon")) {
+            String icon = body.get("icon") == null ? "" : body.get("icon").toString().trim();
+            if (icon.isEmpty()) {
+                o.setIcon(null);
+            } else {
+                if (icon.length() > MAX_LOGO_CHARS) throw bad("The icon is too big. Use an image under 300 KB.");
+                if (!LOGO.matcher(icon).matches()) throw bad("The icon must be a PNG, JPEG or WebP image.");
+                o.setIcon(icon);
+            }
+        }
         if (body.containsKey("brandColor")) {
             String c = body.get("brandColor") == null ? "" : body.get("brandColor").toString().trim();
             if (c.isEmpty()) {
@@ -65,8 +78,31 @@ public class BrandingController {
                 o.setBrandColor(c.toUpperCase());
             }
         }
+        if (body.containsKey("googleDomains")) {
+            Object raw = body.get("googleDomains");
+            String joined = raw instanceof java.util.Collection<?> c
+                    ? String.join(",", c.stream().map(String::valueOf).toList())
+                    : raw == null ? "" : raw.toString();
+            java.util.List<String> domains = com.kosign.bizweb_lms.service.auth.LocalAuthService.splitDomains(joined);
+            for (String d : domains) {
+                if (!DOMAIN.matcher(d).matches()) throw bad("\"" + d + "\" is not a valid email domain (e.g. acme.com).");
+            }
+            if (String.join(",", domains).length() > 500) throw bad("Too many domains.");
+            o.setGoogleDomains(domains.isEmpty() ? null : String.join(",", domains));
+        }
+        if (body.containsKey("defaultHourSetId")) {
+            Object raw = body.get("defaultHourSetId");
+            if (raw == null || raw.toString().isBlank()) {
+                o.setDefaultHourSetId(null);
+            } else {
+                Long id;
+                try { id = Long.valueOf(raw.toString().trim()); } catch (NumberFormatException e) { throw bad("Choose a work schedule."); }
+                if (companySettings.ownHourSet(orgId, id) == null) throw bad("That work schedule is not one of your company's.");
+                o.setDefaultHourSetId(id);
+            }
+        }
         organizationRepository.save(o);
-        return ok("Branding saved.", view(o));
+        return ok("Settings saved.", view(o));
     }
 
     private Organization company(String orgId) {
@@ -80,7 +116,10 @@ public class BrandingController {
         m.put("name", o.getName());
         m.put("code", o.getCode());
         m.put("logo", o.getLogo());
+        m.put("icon", o.getIcon());
         m.put("brandColor", o.getBrandColor());
+        m.put("defaultHourSetId", o.getDefaultHourSetId());
+        m.put("googleDomains", com.kosign.bizweb_lms.service.auth.LocalAuthService.splitDomains(o.getGoogleDomains()));
         return m;
     }
 
