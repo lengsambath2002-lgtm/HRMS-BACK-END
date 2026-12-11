@@ -53,12 +53,14 @@ public class JwtTokenFilter extends OncePerRequestFilter {
         String method = wrappedRequest.getMethod();
         String queryString = wrappedRequest.getQueryString();
         String remoteAddr = wrappedRequest.getRemoteAddr();
-        String fullUri = queryString != null ? uri + "?" + queryString : uri;
+        // Secrets (passwords, one-time codes, tokens) are masked everywhere they are logged.
+        String fullUri = queryString != null ? uri + "?" + LogRedactor.redactQuery(queryString, uri) : uri;
 
         // Collect request parameters (query params and form params)
         Map<String, String[]> parameterMap = wrappedRequest.getParameterMap();
         String parameters = parameterMap.entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + Arrays.toString(entry.getValue()))
+                .map(entry -> entry.getKey() + "=" + (LogRedactor.isSecretKey(entry.getKey(), uri)
+                        ? LogRedactor.MASK : Arrays.toString(entry.getValue())))
                 .collect(Collectors.joining(", "));
 
         // Collect important headers
@@ -153,7 +155,8 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 "PATCH".equalsIgnoreCase(method)) {
             byte[] contentAsByteArray = wrappedRequest.getContentAsByteArray();
             if (contentAsByteArray.length > 0) {
-                requestBody = new String(contentAsByteArray, StandardCharsets.UTF_8);
+                // Redact before truncating, so a cut cannot leave part of a secret behind
+                requestBody = LogRedactor.redactJson(new String(contentAsByteArray, StandardCharsets.UTF_8), uri);
                 // Limit body length for logging (first 1000 chars)
                 if (requestBody.length() > 1000) {
                     requestBody = requestBody.substring(0, 1000) + "... [truncated]";
@@ -166,7 +169,7 @@ public class JwtTokenFilter extends OncePerRequestFilter {
         byte[] responseContent = wrappedResponse.getContentAsByteArray();
         String responseBody = "";
         if (responseContent.length > 0) {
-            responseBody = new String(responseContent, StandardCharsets.UTF_8);
+            responseBody = LogRedactor.redactJson(new String(responseContent, StandardCharsets.UTF_8), uri);
             // Limit body length for logging (first 1000 chars)
             if (responseBody.length() > 1000) {
                 responseBody = responseBody.substring(0, 1000) + "... [truncated]";
