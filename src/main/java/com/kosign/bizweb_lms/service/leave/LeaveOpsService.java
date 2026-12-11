@@ -36,10 +36,18 @@ public class LeaveOpsService {
         Map<Long, List<LeaveBalance>> byUser = leaveBalanceRepository.findByYearAndUser_Organization_Id(year, orgId).stream()
                 .collect(Collectors.groupingBy(b -> b.getUser().getId()));
 
+        // days taken by everyone in one query (per person it was one query each)
+        Map<Long, Map<String, Double>> takenByUser = new HashMap<>();
+        for (Object[] r : leaveRepository.sumDayFractionByStatusAndOrgGroupByUserAndLeaveType(LeaveStatus.ACCEPTED, orgId, year)) {
+            takenByUser.computeIfAbsent((Long) r[0], k -> new HashMap<>())
+                    .put((String) r[1], r[2] == null ? 0.0 : ((Number) r[2]).doubleValue());
+        }
+
         List<Map<String, Object>> people = currentCompany.ownUsers().stream()
                 .filter(u -> !"N".equals(u.getActiveStatus()))
                 .sorted(Comparator.comparing(u -> Optional.ofNullable(u.getFullName()).orElse(u.getLoginId())))
-                .map(u -> person(u, types, byUser.getOrDefault(u.getId(), List.of()), year))
+                .map(u -> person(u, types, byUser.getOrDefault(u.getId(), List.of()),
+                        new HashMap<>(takenByUser.getOrDefault(u.getId(), Map.of()))))
                 .toList();
 
         Map<String, Object> m = new LinkedHashMap<>();
@@ -63,13 +71,9 @@ public class LeaveOpsService {
         return m;
     }
 
-    private Map<String, Object> person(User u, List<LeaveType> types, List<LeaveBalance> own, int year) {
+    private Map<String, Object> person(User u, List<LeaveType> types, List<LeaveBalance> own, Map<String, Double> taken) {
         Map<String, Double> entitled = new HashMap<>();
         own.forEach(b -> entitled.put(b.getLeaveType().getId(), b.getBalanceDay()));
-        Map<String, Double> taken = new HashMap<>();
-        for (Object[] r : leaveRepository.sumDayFractionByStatusAndUserGroupByLeaveType(LeaveStatus.ACCEPTED, u, year)) {
-            taken.put(((LeaveType) r[0]).getId(), r[1] == null ? 0.0 : ((Number) r[1]).doubleValue());
-        }
         // Special leave is taken from annual leave first (same rule as the employee's own leave screen).
         double specialTaken = taken.getOrDefault("SPECIAL_LEAVE", 0.0);
         if (specialTaken > 0 && entitled.containsKey("ANNUAL_LEAVE")) {

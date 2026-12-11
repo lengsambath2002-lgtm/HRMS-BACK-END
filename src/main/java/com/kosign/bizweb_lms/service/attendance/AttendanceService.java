@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AttendanceService {
     private final AttendanceRepository attendanceRepository;
+    private final AttendancePenaltyService attendancePenaltyService;
     private final UserService userService;
     private final OrganizationRepository organizationRepository;
     private final UserRepository userRepository;
@@ -1384,8 +1385,9 @@ public class AttendanceService {
     public List<AttendancePenaltyProjection> getAttendancePenalty(
             LocalDate startDate, LocalDate endDate) {
         User me = userService.getLoggedInUser();
-        return attendanceRepository.getAttendancesByDate(startDate, endDate,
-                com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(me), me.getLoginId());
+        // follows the company's attendance rules (off / warn / deduct, rates, grace period)
+        return attendancePenaltyService.forEmployee(
+                com.kosign.bizweb_lms.tenant.CompanySettings.orgOf(me), me.getLoginId(), startDate, endDate);
     }
 
 }

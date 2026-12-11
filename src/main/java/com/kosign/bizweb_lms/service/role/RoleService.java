@@ -70,8 +70,10 @@ public class RoleService {
         String orgId = myOrgId();
         ensureDefaultRoles(orgId);
         Map<Long, Long> counts = new HashMap<>();
+        var roleOfUser = resolver(orgId);
         for (User u : userRepository.findByOrganization_IdOrderByIdDesc(orgId)) {
-            Long rid = effectiveRoleId(u);
+            CompanyRole role = roleOfUser.apply(u);
+            Long rid = role == null ? null : role.getId();
             if (rid != null) counts.merge(rid, 1L, Long::sum);
         }
         return roleRepository.findByOrgIdOrderBySystemDescIdAsc(orgId).stream()
@@ -182,6 +184,36 @@ public class RoleService {
         }
         ensureDefaultRoles(user.getOrganization().getId());
         return roleRepository.findFirstByOrgIdAndBaseRoleAndSystemTrue(user.getOrganization().getId(), baseOf(user)).orElse(null);
+    }
+
+    /**
+     * roleOf for many users of one company: loads the company's roles once instead of one or two queries per
+     * user (lists of 100+ employees ran hundreds of queries).
+     */
+    @Transactional
+    public java.util.function.Function<User, CompanyRole> resolver(String orgId) {
+        ensureDefaultRoles(orgId);
+        List<CompanyRole> all = roleRepository.findByOrgIdOrderBySystemDescIdAsc(orgId);
+        Map<Long, CompanyRole> byId = new HashMap<>();
+        Map<Role, CompanyRole> systemByBase = new HashMap<>();
+        for (CompanyRole r : all) {
+            byId.put(r.getId(), r);
+            if (r.isSystem() && r.getBaseRole() != null) {
+                CompanyRole first = systemByBase.get(r.getBaseRole());
+                if (first == null || r.getId() < first.getId()) systemByBase.put(r.getBaseRole(), r);
+            }
+        }
+        return user -> {
+            if (user.getOrganization() == null) return null;
+            if (!orgId.equals(user.getOrganization().getId())) return roleOf(user);
+            if (user.getCompanyRoleId() != null) {
+                CompanyRole r = byId.get(user.getCompanyRoleId());
+                if (r != null) return r;
+                Optional<CompanyRole> other = roleRepository.findById(user.getCompanyRoleId());
+                if (other.isPresent()) return other.get();
+            }
+            return systemByBase.get(baseOf(user));
+        };
     }
 
     /** Creates the four built-in roles for a company that has none. */
@@ -332,8 +364,9 @@ public class RoleService {
     }
 
     private List<User> usersWithRole(CompanyRole role) {
+        var roleOfUser = resolver(role.getOrgId());
         return userRepository.findByOrganization_IdOrderByIdDesc(role.getOrgId()).stream()
-                .filter(u -> role.getId().equals(effectiveRoleId(u)))
+                .filter(u -> { CompanyRole r = roleOfUser.apply(u); return r != null && role.getId().equals(r.getId()); })
                 .toList();
     }
 

@@ -24,6 +24,11 @@ public class CompanyRuleService {
     /** A number rule: area, default, min, max. Text rules (notes) have no limits. */
     public record Rule(String area, String key, double def, double min, double max) {}
 
+    /** attendance.penaltyMode: late / missed check-ins are not counted, only shown, or taken off annual leave */
+    public static final int PENALTY_OFF = 0;
+    public static final int PENALTY_WARN = 1;
+    public static final int PENALTY_DEDUCT = 2;
+
     public static final List<Rule> RULES = List.of(
             new Rule("leave", "sickMinDays", 3, 0, 30),
             new Rule("leave", "specialMaxDays", 6, 0, 60),
@@ -34,7 +39,26 @@ public class CompanyRuleService {
             new Rule("attendance", "gpsAllowanceMeters", 50, 0, 200),
             // reminders: minutes after the start / end of the working day; 0 turns the reminder off
             new Rule("attendance", "remindCheckInMinutes", 10, 0, 120),
-            new Rule("attendance", "remindCheckOutMinutes", 15, 0, 120));
+            new Rule("attendance", "remindCheckOutMinutes", 15, 0, 120),
+            // Late arrivals and missed check-ins/outs: 0 = not counted, 1 = shown as a warning (default),
+            // 2 = deducted from annual leave. Cambodian Labour Law (Art. 166) grants 1.5 days of paid annual
+            // leave per month of service, so deducting it is the company's choice, never the default.
+            new Rule("attendance", "penaltyMode", PENALTY_WARN, PENALTY_OFF, PENALTY_DEDUCT),
+            new Rule("attendance", "lateGraceMinutes", 1, 0, 30),
+            // late by less than 15 minutes: every N times in a month cost D days
+            new Rule("attendance", "lateMinorCount", 4, 1, 31),
+            new Rule("attendance", "lateMinorDays", 0.25, 0, 1),
+            // late by 15 to 60 minutes: every N times in a month cost D days
+            new Rule("attendance", "lateMidCount", 2, 1, 31),
+            new Rule("attendance", "lateMidDays", 0.5, 0, 1),
+            // late by more than an hour, or a missed check-in / check-out / both: days each time
+            new Rule("attendance", "lateMajorDays", 0.5, 0, 1),
+            new Rule("attendance", "missInDays", 0.5, 0, 1),
+            new Rule("attendance", "missOutDays", 0.5, 0, 1),
+            new Rule("attendance", "missBothDays", 1, 0, 1));
+
+    /** Rules that only take whole numbers. */
+    private static final Set<String> WHOLE = Set.of("penaltyMode", "lateGraceMinutes", "lateMinorCount", "lateMidCount");
     public static final List<String> AREAS = List.of("leave", "overtime", "attendance");
     private static final Map<String, String> PERMISSION = Map.of(
             "leave", "leave.policy", "overtime", "overtime.policy", "attendance", "attendance.policy");
@@ -106,6 +130,8 @@ public class CompanyRuleService {
             } catch (Exception e) {
                 throw bad("Enter a number for every rule.");
             }
+            if (WHOLE.contains(r.key()) && v != Math.rint(v))
+                throw bad(label(r.key()) + " must be a whole number.");
             if (v < r.min() || v > r.max())
                 throw bad(String.format("%s must be between %s and %s.", label(r.key()), trim(r.min()), trim(r.max())));
             put(orgId, area + "." + r.key(), trim(v));
@@ -149,6 +175,16 @@ public class CompanyRuleService {
             case "gpsAllowanceMeters" -> "GPS allowance";
             case "remindCheckInMinutes" -> "Check-in reminder";
             case "remindCheckOutMinutes" -> "Check-out reminder";
+            case "penaltyMode" -> "Late and missed check-ins";
+            case "lateGraceMinutes" -> "Grace period";
+            case "lateMinorCount" -> "Short lates per deduction";
+            case "lateMinorDays" -> "Days per short-late deduction";
+            case "lateMidCount" -> "Lates (15–60 min) per deduction";
+            case "lateMidDays" -> "Days per late (15–60 min) deduction";
+            case "lateMajorDays" -> "Days per late over 1 hour";
+            case "missInDays" -> "Days per missed check-in";
+            case "missOutDays" -> "Days per missed check-out";
+            case "missBothDays" -> "Days per day with no check-in or out";
             default -> key;
         };
     }

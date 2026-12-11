@@ -232,12 +232,9 @@ public class CalendarService {
 
     /** HR, or a role with the calendar permission. */
     private boolean canManage() {
-        try {
-            roleService.requirePermission(PERM_CALENDAR);
-            return true;
-        } catch (AuthException ex) {
-            return false;
-        }
+        // has() checks without throwing: an exception thrown through the transactional
+        // proxy would mark this read's transaction rollback-only and turn it into a 500.
+        return roleService.has(PERM_CALENDAR);
     }
 
     private Set<Long> myUnitAndAncestors(User me, String orgId) {

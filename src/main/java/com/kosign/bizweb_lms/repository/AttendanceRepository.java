@@ -792,7 +792,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     DAILY_BASE AS (
                         SELECT
-                            A."date", U.LOGIN_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
+                            A."date", U.LOGIN_ID, U.ID AS USER_ID, D.NAME AS DepartmentName, U.INTERNAL_ID, U.FULL_NAME, U.PROFILE_PHOTO,
                             CAST((SELECT TO_CHAR(H.START_WORK_TIME::time + COALESCE(H.FLEX_MINUTES, 0) * INTERVAL '1 minute', 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS START_WORK_TIME,
                             CAST((SELECT TO_CHAR(CASE WHEN COALESCE(H.FLEX_MINUTES, 0) > 0 THEN LEAST(GREATEST(COALESCE((SELECT MIN(S.SCAN_TIME)::time FROM ATTENDANCE_SCANS S WHERE S.ATTENDANCE_ID = A.ID AND S.SCAN_STATUS = 0), H.START_WORK_TIME::time), H.START_WORK_TIME::time), H.START_WORK_TIME::time + H.FLEX_MINUTES * INTERVAL '1 minute') + (H.END_WORK_TIME::time - H.START_WORK_TIME::time) ELSE H.END_WORK_TIME::time END, 'HH24:MI') FROM SETING_HOURS H WHERE H.ID = A.seting_hours_id) AS TIME) AS END_WORK_TIME,
                             MIN(CASE WHEN A2.SCAN_STATUS = 0 THEN A2.SCAN_TIME END)::TIME AS CHECKIN,
@@ -824,7 +824,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                  LEFT JOIN DEPARTMENT        D ON U.DEPARTMENT_ID = D.ID
                         WHERE A."date" BETWEEN :ST_DT AND :END_DT AND U.ORGANIZATION_ID = :ORG_ID
                           AND U.ACTIVE_STATUS = 'Y'
-                          AND U.LOGIN_ID = :LOGIN_ID
+                          -- one employee, or the whole company when LOGIN_ID is null
+                          AND (CAST(:LOGIN_ID AS VARCHAR) IS NULL OR U.LOGIN_ID = CAST(:LOGIN_ID AS VARCHAR))
+                          -- only finished days: the check-out of today is not missed yet
+                          AND A."date" < CURRENT_DATE
+                          -- nothing before the employee started
+                          AND (U.HIRED_DATE IS NULL OR A."date" >= U.HIRED_DATE)
                         GROUP BY U.LOGIN_ID, U.INTERNAL_ID, D.NAME, U.FULL_NAME, U.PROFILE_PHOTO,
                                  A."date", START_WORK_TIME, END_WORK_TIME, U.ID
                     ),
@@ -836,7 +841,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                         SELECT *,
                                CASE WHEN IS_AM_LEAVE = 1 THEN NULL ELSE CHECKIN  END AS CHK_IN,
                                CASE WHEN IS_PM_LEAVE = 1 THEN NULL ELSE CHECKOUT END AS CHK_OUT,
-                               CASE WHEN CHECKIN IS NOT NULL AND CHECKIN > START_WORK_TIME + INTERVAL '1 minute'
+                               CASE WHEN CHECKIN IS NOT NULL AND CHECKIN > START_WORK_TIME + make_interval(mins => CAST(:GRACE_MIN AS INTEGER))
                                    AND CHECKIN <= GREATEST('12:00:00'::time, START_WORK_TIME) AND DAY_IS NOT IN (0,6)
                                    AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_AM_LEAVE = 0
                                         THEN 1 ELSE 0 END AS LATE_IN,
@@ -852,7 +857,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                    AND DAY_IS NOT IN (0,6)
                                    AND IS_HOLIDAY = 0 AND EXCLUDE_DATE = 0 AND IS_PM_LEAVE = 0
                                         THEN 1 ELSE 0 END AS MISS_OUT,
-                               CASE WHEN CHECKIN <= START_WORK_TIME + INTERVAL '1 minute'
+                               CASE WHEN CHECKIN <= START_WORK_TIME + make_interval(mins => CAST(:GRACE_MIN AS INTEGER))
                                    OR CHECKIN > GREATEST('12:00:00'::time, START_WORK_TIME) OR DAY_IS IN (0,6)
                                    OR IS_HOLIDAY = 1 OR EXCLUDE_DATE = 1 OR IS_AM_LEAVE = 1
                                         THEN '00:00:00'
@@ -871,7 +876,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     MONTHLY_COUNTS AS (
                         SELECT
-                            LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
+                            LOGIN_ID, USER_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
                     
                             -- Late < 15min (grace > 1min already handled by LATE_IN flag)
                             SUM(CASE WHEN LATE_IN = 1
@@ -899,7 +904,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                             SUM(CASE WHEN MISS_IN = 1 AND MISS_OUT = 1 THEN 1 ELSE 0 END) AS CNT_MISS_BOTH
                     
                         FROM FLAGGED
-                        GROUP BY LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO
+                        GROUP BY LOGIN_ID, USER_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO
                     ),
                     
                     -- ============================================================
@@ -907,13 +912,13 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     MONTHLY_PENALTY AS (
                         SELECT
-                            LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
-                            FLOOR(CNT_LT15   / 4.0) * 0.25  AS AL_LT15,
-                            FLOOR(CNT_15TO60 / 2.0) * 0.50  AS AL_15TO60,
-                            CNT_GT60                * 0.50   AS AL_GT60,
-                            CNT_MISS_IN             * 0.50   AS AL_MISS_IN,
-                            CNT_MISS_OUT            * 0.50   AS AL_MISS_OUT,
-                            CNT_MISS_BOTH           * 1.00   AS AL_MISS_BOTH
+                            LOGIN_ID, USER_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR, MO,
+                            FLOOR(CNT_LT15   / CAST(:LT15_COUNT AS NUMERIC)) * CAST(:LT15_DAYS AS NUMERIC)  AS AL_LT15,
+                            FLOOR(CNT_15TO60 / CAST(:MID_COUNT AS NUMERIC)) * CAST(:MID_DAYS AS NUMERIC)  AS AL_15TO60,
+                            CNT_GT60                * CAST(:GT60_DAYS AS NUMERIC)   AS AL_GT60,
+                            CNT_MISS_IN             * CAST(:MISS_IN_DAYS AS NUMERIC)   AS AL_MISS_IN,
+                            CNT_MISS_OUT            * CAST(:MISS_OUT_DAYS AS NUMERIC)   AS AL_MISS_OUT,
+                            CNT_MISS_BOTH           * CAST(:MISS_BOTH_DAYS AS NUMERIC)   AS AL_MISS_BOTH
                         FROM MONTHLY_COUNTS
                     )
                     
@@ -922,6 +927,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                     -- ============================================================
                     SELECT
                         LOGIN_ID,
+                        USER_ID,
                         INTERNAL_ID,
                         DepartmentName,
                         FULL_NAME,
@@ -936,7 +942,7 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
                                     + SUM(AL_MISS_BOTH)
                             , 2)                    AS PENALTY
                     FROM MONTHLY_PENALTY
-                    GROUP BY LOGIN_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR
+                    GROUP BY LOGIN_ID, USER_ID, INTERNAL_ID, DepartmentName, FULL_NAME, PROFILE_PHOTO, YR
                     ORDER BY DepartmentName, INTERNAL_ID;
                     """,nativeQuery = true
     )
@@ -944,7 +950,16 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("ST_DT") LocalDate startDate,
             @Param("END_DT") LocalDate endDate,
             @Param("ORG_ID") String orgId,
-            @Param("LOGIN_ID") String loginId
+            @Param("LOGIN_ID") String loginId,
+            @Param("GRACE_MIN") int graceMinutes,
+            @Param("LT15_COUNT") double lateMinorCount,
+            @Param("LT15_DAYS") double lateMinorDays,
+            @Param("MID_COUNT") double lateMidCount,
+            @Param("MID_DAYS") double lateMidDays,
+            @Param("GT60_DAYS") double lateMajorDays,
+            @Param("MISS_IN_DAYS") double missInDays,
+            @Param("MISS_OUT_DAYS") double missOutDays,
+            @Param("MISS_BOTH_DAYS") double missBothDays
     );
 
 }

@@ -643,6 +643,14 @@ public class LocalAuthService {
         return issueTemporaryPassword(account, "Your CO-HR account has been approved");
     }
 
+    /** Fails unless the signed-in HR admin's company has a sign-up request (account) with this ID. */
+    @Transactional
+    public void requirePendingRequest(String userId) {
+        requireHrAdmin();
+        accountInHrCompany(userId)
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Sign-up request not found."));
+    }
+
     /** HR sets a new temporary password (also unlocks the account). */
     @Transactional
     public Map<String, Object> adminResetPassword(String userId) {
@@ -740,18 +748,15 @@ public class LocalAuthService {
         accountRepository.save(account);
         otpRepository.invalidateAll(account.getUserId(), account.getOrgId());
 
-        boolean emailSent = false;
-        if (!isBlank(account.getEmail())) {
-            try {
-                emailService.sendEmail(account.getEmail(), subject,
-                        "Hello " + nvl(account.getFullName(), account.getUserId()) + ",\n\n"
-                                + "ID: " + account.getUserId() + "\n"
-                                + "Temporary password: " + temp + "\n\n"
-                                + "You will be asked to choose a new password when you sign in.\n");
-                emailSent = true;
-            } catch (Exception e) {
-                log.warn("Could not email temporary password to {}: {}", account.getUserId(), e.getMessage());
-            }
+        // Sent in the background after the change commits: the mail server can take ~15 s to answer.
+        // emailSent means the email was queued; a delivery failure is logged by EmailService.
+        boolean emailSent = !isBlank(account.getEmail());
+        if (emailSent) {
+            emailService.sendEmailAfterCommit(account.getEmail(), subject,
+                    "Hello " + nvl(account.getFullName(), account.getUserId()) + ",\n\n"
+                            + "ID: " + account.getUserId() + "\n"
+                            + "Temporary password: " + temp + "\n\n"
+                            + "You will be asked to choose a new password when you sign in.\n");
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userId", account.getUserId());

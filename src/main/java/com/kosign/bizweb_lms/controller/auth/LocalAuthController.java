@@ -2,7 +2,9 @@ package com.kosign.bizweb_lms.controller.auth;
 
 import com.kosign.bizweb_lms.exception.AuthException;
 import com.kosign.bizweb_lms.response.ApiResponse;
+import com.kosign.bizweb_lms.model.KosignUserDTO;
 import com.kosign.bizweb_lms.service.auth.LocalAuthService;
+import com.kosign.bizweb_lms.service.auth.SignupApprovalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +28,7 @@ import java.util.Map;
 public class LocalAuthController {
 
     private final LocalAuthService authService;
+    private final SignupApprovalService signupApprovalService;
 
     // ---------------------------------------------------------------- public
 
@@ -165,6 +168,13 @@ public class LocalAuthController {
     @Operation(summary = "[HR] Approve a sign-up request and issue a temporary password")
     public ResponseEntity<ApiResponse<Map<String, Object>>> approve(@PathVariable String userId) {
         return ok("User approved.", authService.approve(userId));
+    }
+
+    @PostMapping("/auth/approve-request")
+    @Operation(summary = "[HR] Approve a sign-up request in one step: create the employee and issue a temporary password",
+            description = "Body: the employee details (same as /admin/user_management/insert_user). Both happen or neither does.")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> approveRequest(@RequestBody KosignUserDTO employee) throws Exception {
+        return ok("User approved.", signupApprovalService.approve(employee));
     }
 
     @PostMapping({"/auth/admin/reset-password/{userId}", "/auth/admin/reset-password/{userId}/{orgId}"})

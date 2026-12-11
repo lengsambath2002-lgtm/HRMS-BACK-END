@@ -51,6 +51,7 @@ public class EmployeeService {
         User hr = requireHr();
         String orgId = hr.getOrganization().getId();
         Map<String, String> logins = authService.loginStatuses(orgId);
+        var roleOfUser = roleService.resolver(orgId); // one roles query for the whole list
         String q = query == null ? "" : query.trim().toLowerCase();
         return userRepository.findByOrganization_IdOrderByIdDesc(orgId).stream()
                 .filter(u -> isBlank(status) || status.equalsIgnoreCase(nvl(u.getActiveStatus(), "Y")))
@@ -58,7 +59,7 @@ public class EmployeeService {
                 .filter(u -> q.isEmpty() || contains(u.getFullName(), q) || contains(u.getName(), q) || contains(u.getLoginId(), q)
                         || contains(u.getEmail(), q) || contains(u.getInternalId(), q) || contains(u.getPosition(), q))
                 .map(u -> {
-                    Map<String, Object> v = new LinkedHashMap<>(view(u, logins));
+                    Map<String, Object> v = new LinkedHashMap<>(view(u, logins, roleOfUser.apply(u)));
                     v.put("self", u.getId().equals(hr.getId())); // the signed-in HR person (cannot deactivate themselves)
                     return v;
                 })
@@ -211,6 +212,10 @@ public class EmployeeService {
     }
 
     private Map<String, Object> view(User u, Map<String, String> logins) {
+        return view(u, logins, roleService.roleOf(u));
+    }
+
+    private Map<String, Object> view(User u, Map<String, String> logins, CompanyRole role) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", u.getId());
         m.put("userId", u.getLoginId());
@@ -227,7 +232,6 @@ public class EmployeeService {
             m.put("departmentId", u.getDepartment().getId());
             m.put("departmentName", u.getDepartment().getName());
         }
-        CompanyRole role = roleService.roleOf(u);
         m.put("roleId", role == null ? null : role.getId());
         m.put("roleName", role == null ? null : role.getName());
         m.put("baseRole", role == null ? null : role.getBaseRole().name());

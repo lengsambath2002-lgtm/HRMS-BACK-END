@@ -56,6 +56,7 @@ public class LeaveBalanceService {
     private final AttExceptionRepository attExceptionRepository;
     private final FindLevelManager findLevelManager;
     private final AttendanceRepository attendanceRepository;
+    private final com.kosign.bizweb_lms.service.attendance.AttendancePenaltyService attendancePenaltyService;
     private final CurrentCompany currentCompany;
     private final CompanySettings companySettings;
     private final AuthAccountRepository authAccountRepository;
@@ -562,6 +563,11 @@ public class LeaveBalanceService {
             specialLeaveDeductedFromSpecial = specialLeaveTaken;
         }
         
+        // Days the company takes off annual leave for late / missed check-ins (only when its rules say "deduct")
+        double attendanceDeduction = ownAttendanceDeduction(leaveBalances, year);
+        remainingAnnualLeave -= attendanceDeduction;
+        response.put("annual_leave_attendance_deduction", attendanceDeduction);
+
         // Calculate final available balances
         Double finalAnnualLeaveAvailable = Math.max(0.0, remainingAnnualLeave);
         Double finalSpecialLeaveAvailable = Math.max(0.0, specialLeaveBalance - specialLeaveDeductedFromSpecial);
@@ -693,10 +699,27 @@ public class LeaveBalanceService {
             listObj = leaveBalanceRepository.findAllLeaveBalanceDetail(
                     user.getDepartment().getDepartmentCode(), user.getId(), date, currentCompany.id(), pageable);
         }
-        return convertJsonString(listObj);
+        // Days the company takes off annual leave for late / missed check-ins (only when its rules say "deduct")
+        int year = date == null ? DateUtils.getCurrentYear() : date.getYear();
+        Map<Long, Double> deductions = listObj.isEmpty() ? Map.of()
+                : attendancePenaltyService.deductionsByUser(currentCompany.id(),
+                        LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
+        return convertJsonString(listObj, deductions);
     }
 
-    private List<SubordinateLeaveBalance> convertJsonString(List<Object[]> objectList ){
+    /** Annual leave days the signed-in employee loses to late / missed check-ins in the balance's period. */
+    private double ownAttendanceDeduction(List<LeaveBalance> balances, int year) {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null) return 0;
+        LeaveBalance annual = balances.stream()
+                .filter(b -> b.getLeaveType() != null && "annual_leave".equalsIgnoreCase(b.getLeaveType().getId()))
+                .findFirst().orElse(null);
+        LocalDate from = annual != null && annual.getValidFrom() != null ? annual.getValidFrom() : LocalDate.of(year, 1, 1);
+        LocalDate to = annual != null && annual.getValidUntil() != null ? annual.getValidUntil() : LocalDate.of(year, 12, 31);
+        return attendancePenaltyService.deduction(me.getOrganization().getId(), me.getLoginId(), from, to);
+    }
+
+    private List<SubordinateLeaveBalance> convertJsonString(List<Object[]> objectList, Map<Long, Double> deductions){
         return objectList.stream().map(obj -> {
             SubordinateLeaveBalance subLeaveBalance = new SubordinateLeaveBalance();
             subLeaveBalance.setUserId((Long) obj[0]);
@@ -760,6 +783,10 @@ public class LeaveBalanceService {
                     }
                 }
                 
+                // late / missed check-ins, when the company deducts them
+                double attendanceDeduction = deductions.getOrDefault(subLeaveBalance.getUserId(), 0.0);
+                remainingAnnualLeave -= attendanceDeduction;
+
                 // Calculate final available balances
                 Double finalAnnualLeaveAvailable = Math.max(0.0, remainingAnnualLeave);
                 Double finalSpecialLeaveAvailable = Math.max(0.0, specialLeaveEntitle - specialLeaveDeductedFromSpecial);
@@ -772,6 +799,7 @@ public class LeaveBalanceService {
                         leaveBalance.put("available", finalAnnualLeaveAvailable);
                         // Annual leave taken includes both actual annual leaves and special leaves deducted from AL
                         leaveBalance.put("taken", annualLeaveTaken + specialLeaveDeductedFromAL);
+                        leaveBalance.put("attendanceDeduction", attendanceDeduction);
                     } else if ("special_leave".equals(leaveTypeId)) {
                         leaveBalance.put("available", finalSpecialLeaveAvailable);
                         // Special leave taken shows 0.0 when deducted from annual leave, only shows taken when deducted from special leave balance

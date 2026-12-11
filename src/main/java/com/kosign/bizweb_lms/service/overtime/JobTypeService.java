@@ -49,7 +49,11 @@ public class JobTypeService {
     /** The type a code means in the company; unknown or empty codes fall back to the company default. */
     @Transactional
     public CompanyJobType resolve(String orgId, String code) {
-        List<CompanyJobType> list = types(orgId);
+        return pick(types(orgId), code);
+    }
+
+    /** The type with this code from an already loaded list, else the default type. */
+    private CompanyJobType pick(List<CompanyJobType> list, String code) {
         if (list.isEmpty()) return fallback();
         if (code != null) {
             for (CompanyJobType t : list) if (t.getCode().equals(code)) return t;
@@ -76,10 +80,11 @@ public class JobTypeService {
         roleService.requirePermission(PERM);
         String orgId = currentCompany.id();
         List<CompanyJobType> list = types(orgId);
-        String def = resolve(orgId, null).getCode();
+        String def = pick(list, null).getCode();
+        // the types are loaded once above; resolving per employee from the database ran a query per person
         Map<String, Long> people = currentCompany.ownUsers().stream()
                 .filter(u -> !"N".equals(u.getActiveStatus()))
-                .collect(Collectors.groupingBy(u -> resolve(orgId, u.getJobType()).getCode(), Collectors.counting()));
+                .collect(Collectors.groupingBy(u -> pick(list, u.getJobType()).getCode(), Collectors.counting()));
         return list.stream().map(t -> view(t, people.getOrDefault(t.getCode(), 0L), def)).toList();
     }
 

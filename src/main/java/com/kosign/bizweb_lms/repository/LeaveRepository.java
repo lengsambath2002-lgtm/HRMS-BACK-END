@@ -84,6 +84,12 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
     List<Object[]> sumDayFractionByStatusAndUserGroupByLeaveType(@Param("status") LeaveStatus leaveStatus,
             @Param("user") User user, @Param("year") int year);
 
+    /** Days taken per employee and leave type in a year, for a whole company in one query: [userId, leaveTypeId, days]. */
+    @Query("SELECT l.user.id, l.leaveType.id, SUM(l.workDayFraction) FROM Leave l WHERE l.status = :status"
+            + " AND l.user.organization.id = :orgId AND EXTRACT(YEAR FROM l.startDate) = :year GROUP BY l.user.id, l.leaveType.id")
+    List<Object[]> sumDayFractionByStatusAndOrgGroupByUserAndLeaveType(@Param("status") LeaveStatus status,
+            @Param("orgId") String orgId, @Param("year") int year);
+
     Optional<Leave> findByIdAndUser_Id(Long leavId, Long userId);
 
     @Query(value = """
