@@ -4,6 +4,9 @@ plugins {
     id 'io.spring.dependency-management' version '1.1.5'
 }
 
+// Flyway newer than Spring Boot 3.3's 10.10, which has not been tested with PostgreSQL 17
+ext['flyway.version'] = '10.20.1'
+
 group = 'com.kosign'
 version = '0.0.1-SNAPSHOT'
 
@@ -56,6 +59,9 @@ dependencies {
     implementation 'org.bouncycastle:bcprov-jdk15on:1.70'
     compileOnly 'org.projectlombok:lombok'
     implementation 'org.postgresql:postgresql'
+    // database structure changes as versioned migrations (src/main/resources/db/migration)
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
