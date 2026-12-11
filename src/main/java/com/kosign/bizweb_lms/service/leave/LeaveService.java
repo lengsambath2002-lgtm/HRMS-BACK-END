@@ -1507,4 +1507,57 @@ public class LeaveService {
         return leaveByUserListDTOList;
     }
 
+
+    /**
+     * HR deletes a leave request of their own company (any status). Its history and attachment go too;
+     * days used are summed from leave rows, so the balance gives the days back by itself.
+     */
+    @Transactional
+    public void deleteLeaveAsHr(Long leaveId) {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null)
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Sign in first.");
+        if (me.getRoles() == null || !me.getRoles().contains(com.kosign.bizweb_lms.model.status.Role.HR_ADMIN))
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.FORBIDDEN, "Only HR admins can delete leave requests.");
+        Leave leave = leaveInCompany(leaveId, me.getOrganization().getId());
+        removeLeave(leave);
+    }
+
+    /** An employee cancels their own request while nobody has approved it yet (status REQUEST). */
+    @Transactional
+    public void cancelMyLeave(Long leaveId) {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null)
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Sign in first.");
+        Leave leave = leaveInCompany(leaveId, me.getOrganization().getId());
+        if (leave.getUser() == null || !leave.getUser().getId().equals(me.getId()))
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.NOT_FOUND, "Leave request not found.");
+        if (leave.getStatus() != LeaveStatus.REQUEST)
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.CONFLICT,
+                    "This request is already being approved. Ask HR to change it.");
+        removeLeave(leave);
+    }
+
+    /** Another company's leave answers as "not found". */
+    private Leave leaveInCompany(Long leaveId, String orgId) {
+        return leaveRepository.findById(leaveId)
+                .filter(l -> l.getUser() != null && l.getUser().getOrganization() != null
+                        && orgId.equals(l.getUser().getOrganization().getId()))
+                .orElseThrow(() -> new com.kosign.bizweb_lms.exception.AuthException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Leave request not found."));
+    }
+
+    private void removeLeave(Leave leave) {
+        leaveHistoryRepository.deleteAll(leaveHistoryRepository.findByLeaveOrderByModificationTimestampDesc(leave));
+        String file = leave.getFile();
+        leaveRepository.delete(leave);
+        leaveRepository.flush();
+        if (file != null && !file.isBlank()) {
+            try {
+                storageService.delete(file);
+            } catch (Exception e) {
+                log.warn("Leave {} deleted but its file could not be removed: {}", leave.getId(), e.getMessage());
+            }
+        }
+    }
 }

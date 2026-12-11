@@ -415,6 +415,19 @@ public class RoleService {
         return me;
     }
 
+    /**
+     * Permissions of a user's company role, for the request filter (no signed-in user is needed).
+     * Null when the user or their company role does not exist.
+     */
+    @Transactional
+    public Set<String> permissionsOf(String loginId, String orgId) {
+        if (loginId == null || orgId == null) return null;
+        return userRepository.findByLoginIdAndOrganization_Id(loginId, orgId)
+                .map(this::roleOf)
+                .map(r -> r.getPermissions() == null ? Set.<String>of() : Set.copyOf(r.getPermissions()))
+                .orElse(null);
+    }
+
     /** Whether the signed-in user is an HR admin or has this permission (no error when not). */
     @Transactional
     public boolean has(String permission) {

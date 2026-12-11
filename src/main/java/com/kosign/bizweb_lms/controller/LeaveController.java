@@ -31,6 +31,14 @@ public class LeaveController {
     private final LeaveBalanceService leaveBalanceService;
     private final LeaveTypeService leaveTypeService;
 
+    @DeleteMapping("/{leaveId}")
+    @Operation(summary = "Cancel my leave request",
+            description = "Cancels the signed-in employee's own request while nobody has approved it yet.")
+    public ResponseEntity<ApiResponse<Void>> cancelMyLeave(@PathVariable Long leaveId) {
+        leaveService.cancelMyLeave(leaveId);
+        return ResponseEntity.ok(new ApiResponse<>(true, 200, "Leave request cancelled.", null, LocalDateTime.now()));
+    }
+
     @GetMapping("/leave_types")
     @Operation(summary = "Get all leave types", description = "Retrieves a list of all available leave types in the system")
     public ResponseEntity<ApiResponse<List<LeaveType>>> listLeaveTypes() {

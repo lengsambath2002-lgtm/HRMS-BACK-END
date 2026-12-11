@@ -4,6 +4,7 @@ import com.kosign.bizweb_lms.model.Auth;
 import com.kosign.bizweb_lms.model.status.Role;
 import com.kosign.bizweb_lms.model.UserRole;
 import com.kosign.bizweb_lms.service.auth.LocalAuthService;
+import com.kosign.bizweb_lms.service.role.RoleService;
 import com.kosign.bizweb_lms.service.user.UserService;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -34,11 +35,14 @@ public class JwtTokenFilter extends OncePerRequestFilter {
     private final JwtTokenUtils jwtTokenUtil;
     private final LocalAuthService localAuthService;
     private final UserService getUserRole;
+    private final RoleService roleService;
 
-    public JwtTokenFilter(JwtTokenUtils jwtTokenUtil, @Lazy LocalAuthService localAuthService, @Lazy UserService getUserRole) {
+    public JwtTokenFilter(JwtTokenUtils jwtTokenUtil, @Lazy LocalAuthService localAuthService, @Lazy UserService getUserRole,
+                          @Lazy RoleService roleService) {
         this.jwtTokenUtil = jwtTokenUtil;
         this.localAuthService = localAuthService;
         this.getUserRole = getUserRole;
+        this.roleService = roleService;
     }
 
     @Override
@@ -95,31 +99,12 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 Set<Role> role = userRole != null && userRole.getRoles() != null ? userRole.getRoles() : Set.of();
                 log.debug("User: {}, URI: {}, Roles: {}", username, uri, role);
 
-                // The organization module checks each role's permissions and scope itself.
-                boolean orgArea = uri.startsWith("/api/admin/org/");
-                if (orgArea || (role.contains(Role.MANAGER_ADMIN) && role.contains(Role.HR_ADMIN))) {
-                    // Allow access to both /api/manager and /api/admin if both roles are present
-                } else if (role.contains(Role.MANAGER_ADMIN) && uri.startsWith("/api/admin")) {
-                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN, "Access Denied");
-                    return;
-                } else if (role.contains(Role.USER)
-                        && (uri.startsWith("/api/admin") || uri.startsWith("/api/manager") || uri.startsWith("/api/new")
-                                || uri.startsWith("/manager/admin") || uri.startsWith("/admin"))
-                        && !("GET".equalsIgnoreCase(method) && uri.startsWith("/api/admin/announcements"))) {
-                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN, "Access Denied");
-                    return;
-                } else if (role.contains(Role.HR_ADMIN) && uri.startsWith("/api/manager") && !uri.startsWith("/api/manager/admin")) {
-                    // HR_ADMIN can access /api/manager/admin endpoints but not other /api/manager endpoints
-                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN, "Access Denied");
-                    return;
-                }
-
-                // Additional check for /manager/admin endpoints - require MANAGER_ADMIN or
-                // HR_ADMIN role
-                if (uri.startsWith("/manager/admin") && !role.contains(Role.MANAGER_ADMIN)
-                        && !role.contains(Role.HR_ADMIN)) {
-                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN,
-                            "Access Denied: MANAGER_ADMIN or HR_ADMIN role required");
+                // Allow-list for the admin and approval APIs (see AdminAccessPolicy).
+                final String who = username, org = useInttId;
+                String refused = AdminAccessPolicy.deny(uri, method, role, () -> roleService.permissionsOf(who, org));
+                if (refused != null) {
+                    log.info("Refused {} {} for {}: {}", method, uri, username, refused);
+                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN, refused);
                     return;
                 }
 

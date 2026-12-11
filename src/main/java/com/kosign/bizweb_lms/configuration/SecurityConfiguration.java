@@ -45,7 +45,6 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 "/",
                                 "/actuator/health",
-                                "/actuator/threaddump",
                                 "/auth/**",
                                 "/test/token/generate",
                                 "/v3/api-docs/**",

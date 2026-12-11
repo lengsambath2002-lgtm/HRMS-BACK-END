@@ -19,7 +19,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,6 +36,14 @@ import java.util.List;
 @Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class NewManagerAdminLeaveController {
     private final LeaveService leaveService;
+
+    @DeleteMapping("/{leaveId}")
+    @Operation(summary = "Delete a leave request (HR admins)",
+            description = "Deletes a leave request of the signed-in HR admin's company, with its history and attachment.")
+    public ResponseEntity<com.kosign.bizweb_lms.response.ApiResponse<Void>> deleteLeave(@PathVariable Long leaveId) {
+        leaveService.deleteLeaveAsHr(leaveId);
+        return ResponseEntity.ok(new com.kosign.bizweb_lms.response.ApiResponse<>(true, 200, "Leave request deleted.", null, java.time.LocalDateTime.now()));
+    }
 
     @GetMapping("/getAllLeaveRequest")
     @Operation(
