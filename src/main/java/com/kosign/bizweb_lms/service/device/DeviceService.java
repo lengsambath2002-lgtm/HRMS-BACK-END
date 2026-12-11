@@ -388,6 +388,12 @@ public class DeviceService {
         }
     }
 
+    /** Number of devices of the signed-in admin's company waiting for approval. */
+    @Transactional(readOnly = true)
+    public long countPendingDeviceRequests() {
+        return deviceRepository.countByStatusAndOrganizationId(DeviceStatus.PENDING, currentCompany.id());
+    }
+
     public ApiResponse<List<DeviceSession>> getPendingDeviceRequests() {
         List<DeviceSession> pendingDevices = deviceRepository.findAllByStatusAndOrganizationId(DeviceStatus.PENDING, currentCompany.id());
         return new ApiResponse<>(

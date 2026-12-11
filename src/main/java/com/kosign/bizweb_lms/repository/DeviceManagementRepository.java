@@ -60,6 +60,9 @@ public interface DeviceManagementRepository extends JpaRepository<DeviceSession,
     @Query("SELECT d FROM DeviceSession d WHERE d.status = :status AND d.userId IN (SELECT u.id FROM User u WHERE u.organization.id = :orgId)")
     List<DeviceSession> findAllByStatusAndOrganizationId(@Param("status") DeviceStatus status, @Param("orgId") String orgId);
 
+    @Query("SELECT COUNT(d) FROM DeviceSession d WHERE d.status = :status AND d.userId IN (SELECT u.id FROM User u WHERE u.organization.id = :orgId)")
+    long countByStatusAndOrganizationId(@Param("status") DeviceStatus status, @Param("orgId") String orgId);
+
     @Query("SELECT d FROM DeviceSession d WHERE d.deviceId = :deviceId AND d.userId IN (SELECT u.id FROM User u WHERE u.organization.id = :orgId)")
     List<DeviceSession> findAllByDeviceIdAndOrganizationId(@Param("deviceId") String deviceId, @Param("orgId") String orgId);
 

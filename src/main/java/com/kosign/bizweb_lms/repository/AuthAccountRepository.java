@@ -27,4 +27,8 @@ public interface AuthAccountRepository extends JpaRepository<AuthAccount, Long> 
     List<AuthAccount> findByOrgIdOrderByCreatedAtDesc(String orgId);
 
     List<AuthAccount> findByOrgIdAndLockedTrue(String orgId);
+
+    long countByOrgIdAndLockedTrue(String orgId);
+
+    long countByOrgIdAndRequestStatus(String orgId, String requestStatus);
 }

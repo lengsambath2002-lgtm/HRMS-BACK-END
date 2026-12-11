@@ -29,6 +29,7 @@ public class LocalAuthController {
 
     private final LocalAuthService authService;
     private final SignupApprovalService signupApprovalService;
+    private final com.kosign.bizweb_lms.service.device.DeviceService deviceService;
 
     // ---------------------------------------------------------------- public
 
@@ -195,6 +196,14 @@ public class LocalAuthController {
     public ResponseEntity<ApiResponse<Void>> removeAuth(@PathVariable String userId) {
         authService.removeAuth(userId);
         return ok("Sign-in disabled.", null);
+    }
+
+    @GetMapping("/auth/badge-counts")
+    @Operation(summary = "[HR] Sidebar badge numbers in one call: sign-up requests, locked accounts, devices waiting")
+    public ResponseEntity<ApiResponse<Map<String, Long>>> badgeCounts() {
+        Map<String, Long> counts = new java.util.LinkedHashMap<>(authService.accountCounts()); // HR admins only
+        counts.put("pendingDevices", deviceService.countPendingDeviceRequests());
+        return ok("OK", counts);
     }
 
     @GetMapping({"/auth/lock-account", "/auth/lock-account/{appId}/{orgId}"})

@@ -589,6 +589,17 @@ public class LocalAuthService {
                 .toList();
     }
 
+    /** Sidebar badge numbers for HR: sign-up requests waiting and locked accounts. */
+    @Transactional(readOnly = true)
+    public Map<String, Long> accountCounts() {
+        requireHrAdmin();
+        String org = hrOrgId();
+        Map<String, Long> m = new LinkedHashMap<>();
+        m.put("pendingSignups", accountRepository.countByOrgIdAndRequestStatus(org, AuthAccount.STATUS_PENDING));
+        m.put("lockedAccounts", accountRepository.countByOrgIdAndLockedTrue(org));
+        return m;
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> lockedAccounts() {
         requireHrAdmin();
