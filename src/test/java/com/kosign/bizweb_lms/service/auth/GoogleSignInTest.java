@@ -118,12 +118,14 @@ class GoogleSignInTest {
     }
 
     @Test
-    void refusesToGuessBetweenSeveralAccounts() {
+    void asksWhichCompanyWhenSeveralAccountsUseTheEmail() {
         when(accountRepository.findByEmailIgnoreCase(EMAIL))
                 .thenReturn(List.of(account("dara", "ORG_A"), account("dara2", "ORG_B")));
 
-        assertThatThrownBy(() -> authService.loginWithGoogle(TOKEN, null))
-                .satisfies(e -> assertThat(((AuthException) e).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        // No guessing and no session: the person picks a company, then the client signs in again with it.
+        Map<String, Object> result = authService.loginWithGoogle(TOKEN, null);
+        assertThat(result.get("chooseCompany")).isEqualTo(true);
+        assertThat((List<?>) result.get("companies")).hasSize(2);
         verify(jwtTokenUtils, never()).generateToken(anyString(), anyString());
     }
 
