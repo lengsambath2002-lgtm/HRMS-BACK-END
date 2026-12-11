@@ -1839,6 +1839,25 @@ public class OverTimeRequestService {
                 .map(com.kosign.bizweb_lms.model.OvertimeBalance::getMonthlyLimitHours);
     }
 
+    /** HR deletes an overtime request of their own company (with its approvals and history). Others get 404. */
+    @Transactional
+    public void deleteOvertimeAsHr(Long overtimeId) {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null)
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.UNAUTHORIZED, "Sign in first.");
+        if (me.getRoles() == null || !me.getRoles().contains(com.kosign.bizweb_lms.model.status.Role.HR_ADMIN))
+            throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.FORBIDDEN, "Only HR admins can delete overtime requests.");
+        String orgId = me.getOrganization().getId();
+        Overtime ot = overTimeRequestRepository.findById(overtimeId)
+                .filter(o -> o.getUser() != null && o.getUser().getOrganization() != null
+                        && orgId.equals(o.getUser().getOrganization().getId()))
+                .orElseThrow(() -> new com.kosign.bizweb_lms.exception.AuthException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Overtime request not found."));
+        overtimeHistoryRepository.deleteAll(overtimeHistoryRepository.findByOvertimeRequest(ot));
+        overTimeRequestRepository.delete(ot);
+        overTimeRequestRepository.flush();
+    }
+
     private static String fmtHours(double h) {
         return h == Math.rint(h) ? String.valueOf((long) h) : String.valueOf(h);
     }
