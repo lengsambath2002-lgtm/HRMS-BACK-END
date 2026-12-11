@@ -81,9 +81,9 @@ public class OvertimeBalanceController {
                     dto,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to get overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -116,9 +116,9 @@ public class OvertimeBalanceController {
                     dto,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to get overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -141,9 +141,9 @@ public class OvertimeBalanceController {
                     created,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Failed to initialize overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -168,9 +168,9 @@ public class OvertimeBalanceController {
                     created,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Failed to initialize overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -192,9 +192,9 @@ public class OvertimeBalanceController {
                     user,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Failed to update job type: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -219,9 +219,9 @@ public class OvertimeBalanceController {
                     updated,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Failed to update overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -265,9 +265,9 @@ public class OvertimeBalanceController {
                     synced,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Failed to sync overtime to balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -291,9 +291,9 @@ public class OvertimeBalanceController {
                     balances,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to get all users overtime balance: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -316,9 +316,9 @@ public class OvertimeBalanceController {
                     summary,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to get overtime balance year summary: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));
@@ -342,9 +342,9 @@ public class OvertimeBalanceController {
                     balances,
                     LocalDateTime.now()));
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiResponse<>(
+            return ResponseEntity.status(com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e)).body(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to get user overtime balance by year: " + e.getMessage(),
                     null,
                     LocalDateTime.now()));

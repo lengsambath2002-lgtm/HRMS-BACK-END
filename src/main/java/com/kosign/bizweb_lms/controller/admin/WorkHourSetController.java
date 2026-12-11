@@ -38,11 +38,11 @@ public class WorkHourSetController {
         } catch (Exception e) {
             return new ResponseEntity<>(new ApiResponse<>(
                     false,
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to Create WorkHourSet: " + e.getMessage(),
                     null,
                     LocalDateTime.now()
-            ), HttpStatus.INTERNAL_SERVER_ERROR);
+            ), com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e));
         }
     }
 
@@ -62,11 +62,11 @@ public class WorkHourSetController {
         }catch (Exception e){
             return new ResponseEntity<>(new ApiResponse<>(
                     false,
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "fail to update workHour:" + e.getMessage(),
                     null,
                     LocalDateTime.now()
-            ),HttpStatus.INTERNAL_SERVER_ERROR);
+            ),com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e));
         }
     }
 
@@ -85,11 +85,11 @@ public class WorkHourSetController {
         } catch (Exception e) {
             return new ResponseEntity<>(new ApiResponse<>(
                     false,
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to Get all workHourSet: " + e.getMessage(),
                     null,
                     LocalDateTime.now()
-            ), HttpStatus.INTERNAL_SERVER_ERROR);
+            ), com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e));
         }
     }
 
@@ -109,11 +109,11 @@ public class WorkHourSetController {
         } catch (Exception e) {
             return new ResponseEntity<>(new ApiResponse<>(
                     false,
-                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                    com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to Delete WorkHourSet: " + e.getMessage(),
                     null,
                     LocalDateTime.now()
-            ), HttpStatus.INTERNAL_SERVER_ERROR);
+            ), com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e));
         }
     }
 
@@ -132,11 +132,11 @@ public class WorkHourSetController {
         } catch (Exception e) {
             return new ResponseEntity<>(new ApiResponse<>(
                     false,
-                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e).value(),
                     "Fail to Get workHourSet by id: " + e.getMessage(),
                     null,
                     LocalDateTime.now()
-            ), HttpStatus.INTERNAL_SERVER_ERROR);
+            ), com.kosign.bizweb_lms.exception.ApiErrors.statusOf(e));
         }
     }
 }
