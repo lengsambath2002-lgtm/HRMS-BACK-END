@@ -176,7 +176,7 @@ public class LeaveService {
                     "User is not authorized to update leave request status. Only MANAGER_ADMIN or HR_ADMIN can update it.");
         }
 
-        if (leaveStatus == LeaveStatus.REQUEST) {
+        if (leaveStatus == LeaveStatus.REQUEST || leaveStatus == LeaveStatus.CANCELLED) {
             throw new IllegalArgumentException("Managers cannot set status to REQUEST. Use ACCEPTED or REJECTED.");
         }
 
@@ -188,6 +188,9 @@ public class LeaveService {
         // Only leaves of the signed-in user's company may be approved/rejected.
         for (Leave l : leaves) {
             currentCompany.requireOwn(l.getUser());
+            if (l.getStatus() == LeaveStatus.CANCELLED)
+                throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.CONFLICT,
+                        "The employee cancelled this request.");
         }
         leaveRepository.initializeApprovers(leaveIds);
         leaveRepository.initializeManagerApprovals(leaveIds);
@@ -1523,7 +1526,11 @@ public class LeaveService {
         removeLeave(leave);
     }
 
-    /** An employee cancels their own request while nobody has approved it yet (status REQUEST). */
+    /**
+     * An employee cancels their own request before the final approval (REQUEST or PENDING). Like most HR
+     * systems, the request is kept as CANCELLED with a history entry (an audit trail, and it can be sent
+     * again from the list), and the approvers are told. Approved requests can only be changed by HR.
+     */
     @Transactional
     public void cancelMyLeave(Long leaveId) {
         User me = userService.getLoggedInUser();
@@ -1532,10 +1539,70 @@ public class LeaveService {
         Leave leave = leaveInCompany(leaveId, me.getOrganization().getId());
         if (leave.getUser() == null || !leave.getUser().getId().equals(me.getId()))
             throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.NOT_FOUND, "Leave request not found.");
-        if (leave.getStatus() != LeaveStatus.REQUEST)
+        LeaveStatus before = leave.getStatus();
+        if (before != LeaveStatus.REQUEST && before != LeaveStatus.PENDING)
             throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.CONFLICT,
-                    "This request is already being approved. Ask HR to change it.");
-        removeLeave(leave);
+                    before == LeaveStatus.CANCELLED ? "This request is already cancelled."
+                            : "This request is already decided. Ask HR to change it.");
+        leave.setStatus(LeaveStatus.CANCELLED);
+        leave.setUpdatedAt(LocalDateTime.now());
+        leaveRepository.save(leave);
+
+        LeaveHistory h = new LeaveHistory();
+        h.setLeave(leave);
+        h.setPreviousStatus(before);
+        h.setCurrentStatus(LeaveStatus.CANCELLED);
+        h.setPreviousStartDate(leave.getStartDate());
+        h.setCurrentStartDate(leave.getStartDate());
+        h.setPreviousEndDate(leave.getEndDate());
+        h.setCurrentEndDate(leave.getEndDate());
+        h.setPreviousWorkDayFraction(leave.getWorkDayFraction());
+        h.setCurrentWorkDayFraction(leave.getWorkDayFraction());
+        h.setModificationTimestamp(LocalDateTime.now());
+        h.setModifiedBy(me);
+        leaveHistoryRepository.save(h);
+
+        if (leave.getApprover() == null || leave.getApprover().isEmpty()) return;
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MMM yyyy");
+        String range = leave.getStartDate().equals(leave.getEndDate())
+                ? leave.getStartDate().format(fmt)
+                : leave.getStartDate().format(fmt) + " - " + leave.getEndDate().format(fmt);
+        UserNotification n = new UserNotification();
+        n.setType(leave.getLeaveType() != null ? leave.getLeaveType().getId() : "LEAVE");
+        n.setTitle("Leave request cancelled");
+        n.setContent(me.getName() + " cancelled their leave request for " + range + ".");
+        n.setDuration(String.valueOf(leave.getWorkDayFraction()));
+        n.setStartDate(leave.getStartDate());
+        n.setEndDate(leave.getEndDate());
+        n.setSender(me);
+        n.setRequestId(leave.getId());
+        n.setStatus(LeaveStatus.CANCELLED.toString());
+        n.setCreatedDate(LocalDateTime.now());
+        List<UserNotificationReceiver> receivers = new ArrayList<>();
+        for (User approver : leave.getApprover()) {
+            UserNotificationReceiver r = new UserNotificationReceiver();
+            r.setNotification(n);
+            r.setReceiver(approver);
+            r.setStatus(LeaveStatus.CANCELLED.toString());
+            r.setCreatedDate(LocalDateTime.now());
+            r.setUpdatedDate(LocalDateTime.now());
+            receivers.add(r);
+        }
+        n.setReceivers(receivers);
+        notificationService.savedUserNotification(n);
+        List<Long> ids = leave.getApprover().stream().map(User::getId).toList();
+        String body = n.getContent();
+        CompletableFuture.runAsync(() -> {
+            try {
+                WebPushNotificationRequest push = new WebPushNotificationRequest();
+                push.setTitle("Leave request cancelled");
+                push.setBody(body);
+                push.setUserIds(ids);
+                notificationService.sendWebPushNotification(push);
+            } catch (Exception e) {
+                log.warn("Web push for a cancelled leave failed: {}", e.getMessage());
+            }
+        });
     }
 
     /** Another company's leave answers as "not found". */

@@ -11,5 +11,7 @@ public enum LeaveStatus {
     PENDING,
     ACCEPTED,
     REJECTED,
-    REQUEST
+    REQUEST,
+    /** the employee withdrew it before the final approval */
+    CANCELLED
 }

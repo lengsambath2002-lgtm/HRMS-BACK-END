@@ -50,6 +50,24 @@ public class CompanyRoleController {
         return ok("Role deleted.", null);
     }
 
+    @GetMapping("/admin/roles/admins")
+    @Operation(summary = "HR admins of my company")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> admins() {
+        return ok("OK", roleService.admins());
+    }
+
+    @PostMapping("/admin/roles/admins/{loginId}")
+    @Operation(summary = "Make an employee an HR admin")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> addAdmin(@PathVariable String loginId) {
+        return ok("Admin added.", roleService.addAdmin(loginId));
+    }
+
+    @DeleteMapping("/admin/roles/admins/{loginId}")
+    @Operation(summary = "Take HR admin rights away (the company keeps at least one HR admin)")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> removeAdmin(@PathVariable String loginId) {
+        return ok("Admin removed.", roleService.removeAdmin(loginId));
+    }
+
     @GetMapping("/v1/me/access")
     @Operation(summary = "My role and permissions (which management menus to show)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> myAccess() {

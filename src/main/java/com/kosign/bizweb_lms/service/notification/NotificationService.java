@@ -760,7 +760,7 @@ public class NotificationService {
                     // Include REQUEST, ACCEPTED, and REJECTED status
                     String status = notification.getStatus();
                     if (status == null) return false;
-                    if (!status.equals("REQUEST") && !status.equals("ACCEPTED") && !status.equals("REJECTED")) {
+                    if (!status.equals("REQUEST") && !status.equals("ACCEPTED") && !status.equals("REJECTED") && !status.equals("CANCELLED")) {
                         return false;
                     }
                     

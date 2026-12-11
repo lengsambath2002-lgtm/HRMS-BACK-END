@@ -166,7 +166,7 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
 
     @Query("SELECT COUNT(l) > 0 FROM Leave l WHERE l.user.id = :userId " +
             "AND l.startDate <= :endDate AND l.endDate >= :startDate " +
-            "AND (l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status")
+            "AND (l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status AND l.status <> com.kosign.bizweb_lms.model.status.LeaveStatus.CANCELLED")
     boolean existsByUserIdAndDateRangeAndOverlappingShifts(
             @Param("userId") Long userId,
             @Param("startDate") LocalDate startDate,
@@ -178,7 +178,7 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
 
     @Query("SELECT COUNT(l) > 0 FROM Leave l WHERE l.user.id = :userId AND l.startDate <= :date AND l.endDate >= :date AND "
             +
-            "(l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status")
+            "(l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status AND l.status <> com.kosign.bizweb_lms.model.status.LeaveStatus.CANCELLED")
     boolean existsByUserIdAndDateAndOverlappingShifts(
             @Param("userId") Long userId,
             @Param("date") LocalDate date,
@@ -190,7 +190,7 @@ public interface LeaveRepository extends JpaRepository<Leave, Long> {
 
     @Query("SELECT COUNT(l) > 0 FROM Leave l WHERE l.user.id = :userId AND l.id <> :currentLeaveId AND " +
             "l.startDate <= :date AND l.endDate >= :date AND " +
-            "(l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status")
+            "(l.startShift = :startShift OR l.endShift = :endShift) AND l.status <> :status AND l.status <> com.kosign.bizweb_lms.model.status.LeaveStatus.CANCELLED")
     boolean existsByUserIdAndDateAndOverlappingShiftsExcludingCurrent(
             @Param("userId") Long userId,
             @Param("currentLeaveId") Long currentLeaveId,

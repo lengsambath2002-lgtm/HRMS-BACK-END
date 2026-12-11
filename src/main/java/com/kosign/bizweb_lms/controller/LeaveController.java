@@ -31,9 +31,9 @@ public class LeaveController {
     private final LeaveBalanceService leaveBalanceService;
     private final LeaveTypeService leaveTypeService;
 
-    @DeleteMapping("/{leaveId}")
+    @PostMapping("/{leaveId}/cancel")
     @Operation(summary = "Cancel my leave request",
-            description = "Cancels the signed-in employee's own request while nobody has approved it yet.")
+            description = "The signed-in employee cancels their own request before the final approval. It is kept as CANCELLED and the approvers are notified.")
     public ResponseEntity<ApiResponse<Void>> cancelMyLeave(@PathVariable Long leaveId) {
         leaveService.cancelMyLeave(leaveId);
         return ResponseEntity.ok(new ApiResponse<>(true, 200, "Leave request cancelled.", null, LocalDateTime.now()));

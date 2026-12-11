@@ -11,5 +11,6 @@ public enum OverTimeStatus {
     ACCEPTED,
     REJECTED,
     REQUEST,
-
+    /** the employee withdrew it before the final approval (stored as 4) */
+    CANCELLED
 }

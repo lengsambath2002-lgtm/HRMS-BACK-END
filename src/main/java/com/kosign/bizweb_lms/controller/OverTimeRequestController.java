@@ -43,6 +43,14 @@ public class OverTimeRequestController {
         ), HttpStatus.OK);
     }
 
+    @PostMapping("/{overtimeId}/cancel")
+    @Operation(summary = "Cancel my overtime request",
+            description = "The signed-in employee cancels their own request before the final approval. It is kept as CANCELLED and the approvers are notified.")
+    public ResponseEntity<ApiResponse<Void>> cancelMyOvertime(@PathVariable Long overtimeId) {
+        overTimeRequestService.cancelMyOvertime(overtimeId);
+        return ResponseEntity.ok(new ApiResponse<>(true, 200, "Overtime request cancelled.", null, LocalDateTime.now()));
+    }
+
     @PostMapping("/request")
     @Operation(summary = "Create overtime request", description = "Creates a new overtime request for the logged-in user")
     public ResponseEntity<ApiResponse<OverTimeResponseDto>> requestOverTime(@RequestBody OverTimeRequestDTO request) {

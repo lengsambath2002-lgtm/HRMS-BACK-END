@@ -90,6 +90,16 @@ public class User {
     @Column(name = "date_of_birth")
     private String dateOfBirth;
 
+    /** self-service contact details (the employee keeps these up to date) */
+    @Column(name = "address", length = 300)
+    private String address;
+
+    @Column(name = "emergency_contact_name", length = 120)
+    private String emergencyContactName;
+
+    @Column(name = "emergency_contact_phone", length = 40)
+    private String emergencyContactPhone;
+
     @Override
     public String toString() {
         return "Department{" +

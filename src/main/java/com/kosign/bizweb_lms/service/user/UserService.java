@@ -128,6 +128,18 @@ public class UserService {
             throw new NotFoundExceptionClass("User not found");
         }
 
+        // The company must keep at least one active HR admin.
+        if (roles == null || !roles.contains(Role.HR_ADMIN)) {
+            java.util.Set<Long> changing = users.stream().map(User::getId).collect(java.util.stream.Collectors.toSet());
+            boolean hrLeft = userRepository.findByOrganization_Id(myOrgId()).stream()
+                    .filter(u -> !changing.contains(u.getId()))
+                    .filter(u -> "Y".equalsIgnoreCase(u.getActiveStatus() == null ? "Y" : u.getActiveStatus()))
+                    .anyMatch(u -> u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN));
+            if (!hrLeft)
+                throw new com.kosign.bizweb_lms.exception.AuthException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "The company needs at least one HR admin.");
+        }
+
         // Update users
         for (User user : users) {
             user.setRoles(roles);

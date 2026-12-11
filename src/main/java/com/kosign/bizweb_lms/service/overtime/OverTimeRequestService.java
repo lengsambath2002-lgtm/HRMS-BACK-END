@@ -490,7 +490,7 @@ public class OverTimeRequestService {
                     "User is not authorized to update overtime request status. Only MANAGER_ADMIN or HR_ADMIN can update it.");
         }
 
-        if (overTimeStatus == OverTimeStatus.REQUEST) {
+        if (overTimeStatus == OverTimeStatus.REQUEST || overTimeStatus == OverTimeStatus.CANCELLED) {
             throw new IllegalArgumentException("Managers cannot set status to REQUEST. Use ACCEPTED or REJECTED.");
         }
 
@@ -502,6 +502,8 @@ public class OverTimeRequestService {
         // Every request must belong to the signed-in user's company
         for (Overtime ot : overtimeRequests) {
             currentCompany.requireOwn(ot.getUser());
+            if (ot.getStatus() == OverTimeStatus.CANCELLED)
+                throw new AuthException(HttpStatus.CONFLICT, "The employee cancelled this request.");
         }
         overTimeRequestRepository.initializeApprovers(overtimeRequestIds);
         overTimeRequestRepository.initializeManagerApprovals(overtimeRequestIds);
@@ -875,7 +877,7 @@ public class OverTimeRequestService {
                     .collect(Collectors.toSet());
 
             // Validate that manager can only approve/reject, not set to REQUEST
-            if (overTimeStatus == OverTimeStatus.REQUEST) {
+            if (overTimeStatus == OverTimeStatus.REQUEST || overTimeStatus == OverTimeStatus.CANCELLED) {
                 throw new IllegalArgumentException("Managers cannot set status to REQUEST. Use ACCEPTED or REJECTED.");
             }
 
@@ -1837,6 +1839,62 @@ public class OverTimeRequestService {
         LocalDate d = date == null ? LocalDate.now() : date;
         return overtimeBalanceService.findByUserAndYearAndMonth(user, d.getYear(), d.getMonthValue())
                 .map(com.kosign.bizweb_lms.model.OvertimeBalance::getMonthlyLimitHours);
+    }
+
+    /**
+     * An employee cancels their own overtime request before the final approval (REQUEST or PENDING).
+     * It stays as CANCELLED with a history entry so it can be sent again; the approvers get a notification.
+     */
+    @Transactional
+    public void cancelMyOvertime(Long overtimeId) {
+        User me = userService.getLoggedInUser();
+        if (me == null)
+            throw new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first.");
+        Overtime ot = overTimeRequestRepository.findById(overtimeId)
+                .filter(o -> o.getUser() != null && o.getUser().getId().equals(me.getId()))
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Overtime request not found."));
+        OverTimeStatus before = ot.getStatus();
+        if (before != OverTimeStatus.REQUEST && before != OverTimeStatus.PENDING)
+            throw new AuthException(HttpStatus.CONFLICT, before == OverTimeStatus.CANCELLED
+                    ? "This request is already cancelled." : "This request is already decided. Ask HR to change it.");
+        ot.setStatus(OverTimeStatus.CANCELLED);
+        ot.setLastUpdatedDate(LocalDateTime.now());
+        overTimeRequestRepository.save(ot);
+
+        OvertimeHistory h = new OvertimeHistory();
+        h.setOvertimeRequest(ot);
+        h.setPreviousStatus(before);
+        h.setCurrentStatus(OverTimeStatus.CANCELLED);
+        h.setModificationTimestamp(LocalDateTime.now());
+        h.setModificationReason("Cancelled by the employee");
+        h.setModifiedBy(me);
+        overtimeHistoryRepository.save(h);
+
+        if (ot.getApprover() == null || ot.getApprover().isEmpty()) return;
+        UserNotification n = new UserNotification();
+        n.setType(ot.getOverTimeType() != null ? ot.getOverTimeType().name() : "OVERTIME");
+        n.setTitle("Overtime request cancelled");
+        n.setContent(me.getName() + " cancelled their overtime request for "
+                + ot.getOvertimeDate().format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy")) + ".");
+        n.setDuration(ot.getDuration());
+        n.setStartDate(ot.getOvertimeDate());
+        n.setEndDate(ot.getOvertimeDate());
+        n.setSender(me);
+        n.setRequestId(ot.getId());
+        n.setStatus(OverTimeStatus.CANCELLED.toString());
+        n.setCreatedDate(LocalDateTime.now());
+        List<UserNotificationReceiver> receivers = new java.util.ArrayList<>();
+        for (User approver : ot.getApprover()) {
+            UserNotificationReceiver r = new UserNotificationReceiver();
+            r.setNotification(n);
+            r.setReceiver(approver);
+            r.setStatus(OverTimeStatus.CANCELLED.toString());
+            r.setCreatedDate(LocalDateTime.now());
+            r.setUpdatedDate(LocalDateTime.now());
+            receivers.add(r);
+        }
+        n.setReceivers(receivers);
+        notificationService.savedUserNotification(n);
     }
 
     /** HR deletes an overtime request of their own company (with its approvals and history). Others get 404. */

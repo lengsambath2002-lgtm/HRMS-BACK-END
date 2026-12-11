@@ -415,6 +415,86 @@ public class RoleService {
         return me;
     }
 
+    // ───────────── company admins (HR admins) ─────────────
+
+    private User requireHrAdmin() {
+        User me = userService.getLoggedInUser();
+        if (me == null || me.getOrganization() == null) throw new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first.");
+        if (me.getRoles() == null || !me.getRoles().contains(Role.HR_ADMIN))
+            throw new AuthException(HttpStatus.FORBIDDEN, "Only HR admins can manage admins.");
+        return me;
+    }
+
+    private static boolean active(User u) {
+        return "Y".equalsIgnoreCase(u.getActiveStatus() == null ? "Y" : u.getActiveStatus());
+    }
+
+    private static Map<String, Object> person(User u, Long meId) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("loginId", u.getLoginId());
+        m.put("name", u.getFullName() != null ? u.getFullName() : u.getName());
+        m.put("email", u.getEmail());
+        m.put("position", u.getPosition());
+        m.put("department", u.getDepartment() != null ? u.getDepartment().getName() : null);
+        m.put("profilePhoto", u.getProfilePhoto());
+        m.put("you", u.getId().equals(meId));
+        return m;
+    }
+
+    /** The company's HR admins (full access), active ones only. */
+    @Transactional
+    public List<Map<String, Object>> admins() {
+        return adminsOf(requireHrAdmin());
+    }
+
+    private List<Map<String, Object>> adminsOf(User me) {
+        return userRepository.findByOrganization_IdOrderByIdDesc(me.getOrganization().getId()).stream()
+                .filter(RoleService::active)
+                .filter(u -> u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN))
+                .sorted(Comparator.comparing(u -> String.valueOf(u.getFullName() != null ? u.getFullName() : u.getName())))
+                .map(u -> person(u, me.getId()))
+                .toList();
+    }
+
+    /** Makes an active employee of the company an HR admin (the built-in HR admin role). */
+    @Transactional
+    public List<Map<String, Object>> addAdmin(String loginId) {
+        User me = requireHrAdmin();
+        String org = me.getOrganization().getId();
+        User u = userRepository.findByLoginIdAndOrganization_Id(loginId, org)
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Employee not found."));
+        if (!active(u)) throw new AuthException(HttpStatus.BAD_REQUEST, "This employee is not active.");
+        if (u.getRoles() != null && u.getRoles().contains(Role.HR_ADMIN))
+            throw new AuthException(HttpStatus.CONFLICT, "Already an admin.");
+        ensureDefaultRoles(org);
+        CompanyRole hr = roleRepository.findFirstByOrgIdAndBaseRoleAndSystemTrue(org, Role.HR_ADMIN)
+                .orElseThrow(() -> new AuthException(HttpStatus.INTERNAL_SERVER_ERROR, "The HR admin role is missing."));
+        assign(u, hr.getId());
+        u.setUpdatedBy(me);
+        u.setUpdatedAt(java.time.LocalDate.now());
+        userRepository.save(u);
+        return adminsOf(me);
+    }
+
+    /** Takes admin rights away (back to the built-in employee role). The company always keeps one HR admin. */
+    @Transactional
+    public List<Map<String, Object>> removeAdmin(String loginId) {
+        User me = requireHrAdmin();
+        String org = me.getOrganization().getId();
+        User u = userRepository.findByLoginIdAndOrganization_Id(loginId, org)
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Employee not found."));
+        if (u.getRoles() == null || !u.getRoles().contains(Role.HR_ADMIN))
+            throw new AuthException(HttpStatus.CONFLICT, "This employee is not an admin.");
+        ensureDefaultRoles(org);
+        CompanyRole employee = roleRepository.findFirstByOrgIdAndBaseRoleAndSystemTrue(org, Role.USER)
+                .orElseThrow(() -> new AuthException(HttpStatus.INTERNAL_SERVER_ERROR, "The employee role is missing."));
+        assign(u, employee.getId()); // refuses to remove the last HR admin
+        u.setUpdatedBy(me);
+        u.setUpdatedAt(java.time.LocalDate.now());
+        userRepository.save(u);
+        return adminsOf(me);
+    }
+
     /**
      * Permissions of a user's company role, for the request filter (no signed-in user is needed).
      * Null when the user or their company role does not exist.

@@ -30,6 +30,7 @@ public class LocalAuthController {
     private final LocalAuthService authService;
     private final SignupApprovalService signupApprovalService;
     private final com.kosign.bizweb_lms.service.device.DeviceService deviceService;
+    private final com.kosign.bizweb_lms.service.profile.ProfileService profileService;
 
     // ---------------------------------------------------------------- public
 
@@ -203,6 +204,7 @@ public class LocalAuthController {
     public ResponseEntity<ApiResponse<Map<String, Long>>> badgeCounts() {
         Map<String, Long> counts = new java.util.LinkedHashMap<>(authService.accountCounts()); // HR admins only
         counts.put("pendingDevices", deviceService.countPendingDeviceRequests());
+        counts.put("pendingProfileChanges", profileService.pendingCount());
         return ok("OK", counts);
     }
 

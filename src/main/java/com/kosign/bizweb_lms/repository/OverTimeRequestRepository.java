@@ -131,13 +131,13 @@ public interface OverTimeRequestRepository extends JpaRepository<Overtime, Long>
                         @Param("endDate") LocalDate endDate,
                         Pageable pageable);
 
-        @Query("SELECT o FROM Overtime o WHERE o.user = :user AND o.overtimeDate = :overtimeDate AND o.status <> :status")
+        @Query("SELECT o FROM Overtime o WHERE o.user = :user AND o.overtimeDate = :overtimeDate AND o.status <> :status AND o.status <> com.kosign.bizweb_lms.model.status.OverTimeStatus.CANCELLED")
         Optional<Overtime> findByUserAndOvertimeDateAndStatusNot(
                         @Param("user") User user,
                         @Param("overtimeDate") LocalDate overtimeDate,
                         @Param("status") OverTimeStatus status);
 
-        @Query("SELECT o FROM Overtime o WHERE o.user = :user AND o.overtimeDate = :overtimeDate AND o.status <> :status AND o.id <> :currentOverTimeId")
+        @Query("SELECT o FROM Overtime o WHERE o.user = :user AND o.overtimeDate = :overtimeDate AND o.status <> :status AND o.status <> com.kosign.bizweb_lms.model.status.OverTimeStatus.CANCELLED AND o.id <> :currentOverTimeId")
         Optional<Overtime> findByUserAndOvertimeDateAndStatusNotCurrentUser(
                         @Param("user") User user,
                         @Param("currentOverTimeId") Long currentOverTimeId,
