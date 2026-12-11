@@ -60,6 +60,8 @@ public class LeaveService {
     private final CompanySettings companySettings;
     private final com.kosign.bizweb_lms.repository.LeaveBalanceRepository leaveBalanceRepository;
     private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.policy.CompanyRuleService> rules;
+    // lazy: LeaveBalanceService itself depends on this service
+    private final org.springframework.beans.factory.ObjectProvider<LeaveBalanceService> leaveBalanceService;
 
     private static String days(double d) {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
@@ -940,6 +942,28 @@ public class LeaveService {
      *         details
      */
     @Transactional
+    private void checkEnoughDays(User user, LeaveType leaveType, int year, double requested, String orgId) throws Exception {
+        Map<String, Object> status = leaveBalanceService.getObject().getLeaveStatus(year);
+        Map<String, Double> available = new HashMap<>();
+        status.forEach((k, v) -> {
+            if (k.endsWith("_available") && v instanceof Number n) available.put(k.substring(0, k.length() - "_available".length()), n.doubleValue());
+        });
+        Map<String, Double> waiting = new HashMap<>();
+        for (Object[] r : leaveRepository.sumDayFractionByUserAndStatusesGroupByLeaveType(
+                user, List.of(LeaveStatus.REQUEST, LeaveStatus.PENDING), year)) {
+            waiting.put(((String) r[0]).toLowerCase(), r[1] == null ? 0.0 : ((Number) r[1]).doubleValue());
+        }
+        double advance = rules.getObject().num(orgId, "leave", "advanceDays");
+        double left = LeaveBalanceCheck.requestable(leaveType.getId().toLowerCase(), available, waiting, advance);
+        if (requested > left + 1e-9) {
+            double held = waiting.values().stream().mapToDouble(Double::doubleValue).sum();
+            throw new BadRequestException(String.format(
+                    "Not enough %s: you asked for %s day(s) but can request %s%s. Choose fewer days or another leave type.",
+                    leaveType.getName(), LeaveBalanceCheck.days(requested), LeaveBalanceCheck.days(Math.max(0, left)),
+                    held > 0 ? " (requests waiting for approval hold " + LeaveBalanceCheck.days(held) + ")" : ""));
+        }
+    }
+
     public LeaveResponseDTO requestLeave(LeaveRequestDTO leaveRequestDTO) throws Exception {
         LocalDateTime createDate = LocalDateTime.now();
         User user = userService.getLoggedInUser();
@@ -1006,6 +1030,11 @@ public class LeaveService {
                 throw new BadRequestException(String.format(
                         "Your %s days for %d can be used from %s.", leaveType.getName(), b.getYear(), b.getValidFrom()));
             }
+        }
+
+        // Enough days left? Requests waiting for approval hold their days too. Only leave types with a balance.
+        if (b != null) {
+            checkEnoughDays(user, leaveType, startDate.getYear(), workdayFraction, orgId);
         }
 
         Leave leave = new Leave();

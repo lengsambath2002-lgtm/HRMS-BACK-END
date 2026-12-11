@@ -32,6 +32,8 @@ public class CompanyRuleService {
     public static final List<Rule> RULES = List.of(
             new Rule("leave", "sickMinDays", 3, 0, 30),
             new Rule("leave", "specialMaxDays", 6, 0, 60),
+            // days an employee may request beyond their balance (borrowed from leave still to be earned)
+            new Rule("leave", "advanceDays", 0, 0, 30),
             new Rule("overtime", "minHours", 1, 0.5, 4),
             new Rule("overtime", "weekdayNormalMaxHours", 2, 0, 2),
             new Rule("overtime", "weekdayExceptionalMaxHours", 3, 0, 3),
@@ -175,6 +177,7 @@ public class CompanyRuleService {
             case "gpsAllowanceMeters" -> "GPS allowance";
             case "remindCheckInMinutes" -> "Check-in reminder";
             case "remindCheckOutMinutes" -> "Check-out reminder";
+            case "advanceDays" -> "Days in advance";
             case "penaltyMode" -> "Late and missed check-ins";
             case "lateGraceMinutes" -> "Grace period";
             case "lateMinorCount" -> "Short lates per deduction";
