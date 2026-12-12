@@ -134,6 +134,11 @@ public class JwtTokenFilter extends OncePerRequestFilter {
         // Process the request to cache the body
         chain.doFilter(wrappedRequest, wrappedResponse);
 
+        // Send the response to the client before building the log entry, so logging can never lose it
+        int responseStatus = wrappedResponse.getStatus();
+        byte[] responseContent = wrappedResponse.getContentAsByteArray();
+        wrappedResponse.copyBodyToResponse();
+
         // Read request body after processing (for POST/PUT/PATCH requests)
         String requestBody = "";
         if ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) ||
@@ -150,8 +155,6 @@ public class JwtTokenFilter extends OncePerRequestFilter {
         }
 
         // Read response for logging
-        int responseStatus = wrappedResponse.getStatus();
-        byte[] responseContent = wrappedResponse.getContentAsByteArray();
         String responseBody = "";
         if (responseContent.length > 0) {
             responseBody = LogRedactor.redactJson(new String(responseContent, StandardCharsets.UTF_8), uri);
@@ -160,7 +163,6 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 responseBody = responseBody.substring(0, 1000) + "... [truncated]";
             }
         }
-        wrappedResponse.copyBodyToResponse();
 
         // Log comprehensive request details
         log.info(

@@ -23,8 +23,13 @@ public final class LogRedactor {
     /** On auth and setup endpoints "code" is a one-time code; elsewhere it is a department or company code. */
     private static final Set<String> SECRET_KEYS_ON_AUTH = Set.of("code");
 
+    /*
+     * The string value is matched as runs of plain characters separated by escapes, all possessive.
+     * The simpler (?:\\.|[^"\\])* recurses once per character in java.util.regex and throws
+     * StackOverflowError on values of about 10 KB, such as a base64 company logo.
+     */
     private static final Pattern JSON_STRING_FIELD =
-            Pattern.compile("\"([A-Za-z_]+)\"(\\s*:\\s*)\"((?:\\\\.|[^\"\\\\])*)\"");
+            Pattern.compile("\"([A-Za-z_]+)\"(\\s*:\\s*)\"([^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+)\"");
 
     private LogRedactor() {
     }

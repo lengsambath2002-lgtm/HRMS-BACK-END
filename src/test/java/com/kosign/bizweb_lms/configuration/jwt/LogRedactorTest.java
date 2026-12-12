@@ -61,4 +61,15 @@ class LogRedactorTest {
         assertEquals("", LogRedactor.redactJson("", "/api/v1/auth/credentials"));
         assertEquals("plain text", LogRedactor.redactJson("plain text", "/api/v1/auth/credentials"));
     }
+
+    @Test
+    void handlesVeryLongValuesWithoutStackOverflow() {
+        // A base64 company logo is about 16 KB; the old pattern overflowed the stack at about 10 KB
+        String logo = "data:image/png;base64," + "iVBORw0K".repeat(250_000);
+        String body = "{\"logo\":\"" + logo + "\",\"note\":\"say \\\"hi\\\"\",\"otpCode\":\"123456\"}";
+        String out = LogRedactor.redactJson(body, "/api/attendance/check_in_scan_ip");
+        assertTrue(out.contains(logo));
+        assertTrue(out.contains("\"note\":\"say \\\"hi\\\"\""));
+        assertTrue(out.endsWith("\"otpCode\":\"***\"}"));
+    }
 }

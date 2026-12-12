@@ -209,6 +209,7 @@ public class CheckInService {
                 }).toList());
         m.put("today", todayScans(me));
         m.put("next", nextStatus(me).name());
+        m.put("checkedOut", checkedOutToday(me));
         return m;
     }
 
@@ -337,16 +338,24 @@ public class CheckInService {
         });
         var last = att.getScans().isEmpty() ? null : att.getScans().get(att.getScans().size() - 1);
         Map<String, Object> r = new LinkedHashMap<>();
-        long repeatWindow = Math.round(rules.getObject().num(user.getOrganization() == null ? null : user.getOrganization().getId(), "attendance", "duplicateSeconds"));
+        // The repeat window stops a QR code or a machine counting one scan twice. The app's check-in button
+        // needs a press and hold, so a punch from it is always meant: check out right after checking in.
+        boolean fromAppButton = "WEB".equals(source) || "MOBILE".equals(source);
+        long repeatWindow = fromAppButton ? 0
+                : Math.round(rules.getObject().num(user.getOrganization() == null ? null : user.getOrganization().getId(), "attendance", "duplicateSeconds"));
         if (last != null && Math.abs(Duration.between(last.getScanTime(), time).getSeconds()) < repeatWindow) {
             r.put("status", last.getScanStatus().name());
             r.put("time", last.getScanTime().toString());
             r.put("place", ref);
             r.put("duplicate", true);
+            // a repeat inside the window is taken as a double tap; tell the app when the next punch counts
+            r.put("retryAt", last.getScanTime().plusSeconds(repeatWindow).toString());
             return r;
         }
+        // One check-in a day: the first punch checks in, every later one checks out (the last check-out counts).
+        // The next day starts with a check-in again.
         ScanStatus status = forced != null ? forced
-                : last == null || last.getScanStatus() == ScanStatus.CHECK_OUT ? ScanStatus.CHECK_IN : ScanStatus.CHECK_OUT;
+                : last == null ? ScanStatus.CHECK_IN : ScanStatus.CHECK_OUT;
         att.addScan(time, status, source, ref);
         attendanceRepository.save(att);
         // tell the person straight away when their first check-in counts as late or as a missed check-in
@@ -378,12 +387,20 @@ public class CheckInService {
         }
     }
 
+    /** Check in until the first punch of the day, then check out (again) for the rest of the day. */
     private ScanStatus nextStatus(User user) {
         return attendanceRepository.findByUserAndDate(user, LocalDate.now())
                 .filter(a -> !a.getScans().isEmpty())
-                .map(a -> a.getScans().get(a.getScans().size() - 1).getScanStatus() == ScanStatus.CHECK_IN
-                        ? ScanStatus.CHECK_OUT : ScanStatus.CHECK_IN)
+                .map(a -> ScanStatus.CHECK_OUT)
                 .orElse(ScanStatus.CHECK_IN);
+    }
+
+    /** True once today's last punch is a check-out: the person has left, but may check out again later. */
+    private boolean checkedOutToday(User user) {
+        return attendanceRepository.findByUserAndDate(user, LocalDate.now())
+                .filter(a -> !a.getScans().isEmpty())
+                .map(a -> a.getScans().get(a.getScans().size() - 1).getScanStatus() == ScanStatus.CHECK_OUT)
+                .orElse(false);
     }
 
     private List<Map<String, Object>> todayScans(User user) {
