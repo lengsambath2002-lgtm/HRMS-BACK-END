@@ -18,6 +18,8 @@ A team of 8 agents in `.claude/agents/` works like a software company:
 
 They talk on `.team/board.md` and track work in `.team/tasks.md`. Rules: `.team/PROTOCOL.md`. Documents go in `docs/`.
 
+Outside the team there is also `security-reviewer`: a read-only security and code audit (findings only, no edits). Use it before a release or after changing routes, auth, database access or config.
+
 ### When to use it
 Only when the user's message starts with `Company:` (for example `Company: add a Reject button for sign-up requests`).
 Every other request is handled normally in this session, and you ask the user when a decision is theirs.

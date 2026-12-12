@@ -238,6 +238,18 @@ public class CheckInService {
                     + "turn on precise location, or use your phone near a window.", distance(accuracy), distance(maxAllowance)));
         }
         double allowance = accuracy == null || accuracy < 0 ? 0 : accuracy;
+        WorkLocation best = locationAt(org, lat, lng, allowance);
+        return punch(me, "computer".equalsIgnoreCase(device) ? "WEB" : "MOBILE", best.getName());
+    }
+
+    /**
+     * The active company location the point is inside (radius plus {@code allowance} meters), or a
+     * clear error. Also used by the old scan check-in endpoints (AttendanceService), so every check-in
+     * uses the company's locations list instead of the old single office on the organization.
+     */
+    @Transactional
+    public WorkLocation locationAt(Organization org, double lat, double lng, double allowance) {
+        migrateLegacyOffice(org);
         WorkLocation best = null;
         double bestOver = Double.MAX_VALUE, nearest = Double.MAX_VALUE;
         String nearestName = null;
@@ -250,7 +262,7 @@ public class CheckInService {
         }
         if (nearestName == null) throw bad("Your company has not set up a check-in location yet.");
         if (best == null) throw bad(String.format("You are %s from %s. Move closer to check in.", distance(nearest), nearestName));
-        return punch(me, "computer".equalsIgnoreCase(device) ? "WEB" : "MOBILE", best.getName());
+        return best;
     }
 
     /** QR check-in: the code on the door screen proves the person is standing there. */

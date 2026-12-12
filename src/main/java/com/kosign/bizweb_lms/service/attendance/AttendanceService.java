@@ -55,6 +55,8 @@ public class AttendanceService {
     private final DeviceManagementRepository deviceManagementRepository;
     private final com.kosign.bizweb_lms.tenant.CurrentCompany currentCompany;
     private final com.kosign.bizweb_lms.tenant.CompanySettings companySettings;
+    // lazy: the old scan endpoints check the place with the new check-in's location rule
+    private final org.springframework.beans.factory.ObjectProvider<com.kosign.bizweb_lms.service.checkin.CheckInService> checkInService;
 
     @Value("${SCAN_KEY}")
     private String SCAN_KEY;
@@ -634,30 +636,14 @@ public class AttendanceService {
 
         double userLat = locationRequest.getLatitude();
         double userLng = locationRequest.getLongitude();
-
-        // Step 2: Validate organization geofence
-        if (org == null || org.getLat() == null || org.getLng() == null || org.getRange() == null) {
-            throw new BadRequestException("Organization or coordinates not set");
-        }
-
-        // Validate coordinates
         GeoUtils.validateCoordinate(userLat, userLng);
-        GeoUtils.validateCoordinate(org.getLat(), org.getLng());
 
-        // Step 3: Calculate distance
-        Double distance = GeoUtils.calculateDistanceInMeters(
-                org.getLat(), org.getLng(), locationRequest.getLatitude(), locationRequest.getLongitude()
-        );
-
-        // Step 4: Add platform-specific buffer (120 + 20 = 140 for IOS, AOS 20`)
-        double buffers = locationRequest.getOs().equalsIgnoreCase("ios") ? 40.0 : 0.0;
-        double effectiveRange = org.getRange() + buffers;  // include device-reported accuracy
-
-        if (distance > effectiveRange) {
-            throw new BadRequestException(String.format(
-                    "You're %.0fm outside the allowed zone (limit: %.0fm)", distance, effectiveRange
-            ));
-        }
+        // Step 2: inside one of the company's check-in locations (same rule as the new check-in,
+        // CheckInService.locationAt), not the old single office saved on the organization.
+        if (org == null) throw new BadRequestException("Organization not set");
+        // iPhones report a less precise position; keep the old 40 m extra for them
+        double buffers = "ios".equalsIgnoreCase(locationRequest.getOs()) ? 40.0 : 0.0;
+        checkInService.getObject().locationAt(org, userLat, userLng, buffers); // throws when outside (check-in)
 
         // Step 5: Record attendance
         LocalDate attendanceDate = LocalDate.now();
@@ -678,11 +664,6 @@ public class AttendanceService {
             attendanceRepository.save(newAttendance);
         }
 
-        // Step 6: Log for platform comparison
-        System.out.printf(
-                "Check-in attempt → Distance: %.2fm, OrgRange: %.2fm, FinalRange: %.2fm\n",
-                distance, org.getRange(), effectiveRange
-        );
     }
 
     public void recordScanCheckOut(LocationRequest locationRequest, String scanKey) throws Exception {
@@ -716,26 +697,12 @@ public class AttendanceService {
         // ✅ Coordinate range check
         GeoUtils.validateCoordinate(userLat, userLng);
 
-        // Step 2: Validate organization geofence
-        if (org == null || org.getLat() == null || org.getLng() == null || org.getRange() == null) {
-            throw new BadRequestException("Organization or coordinates not set");
-        }
-        GeoUtils.validateCoordinate(org.getLat(), org.getLng());
-
-        // Step 3: Calculate distance
-        Double distance = GeoUtils.calculateDistanceInMeters(
-                org.getLat(), org.getLng(), locationRequest.getLatitude(), locationRequest.getLongitude()
-        );
-
-        // Step 4: Add platform-specific buffer (120 + 20 = 140 for IOS, AOS 20`)
-        double buffers = locationRequest.getOs().equalsIgnoreCase("ios") ? 40.0 : 0.0;
-        double effectiveRange = org.getRange() + buffers;
-
-        if (distance > effectiveRange) {
-            throw new BadRequestException(String.format(
-                    "You're %.0fm outside the allowed zone for check-out (max: %.0fm)", distance, effectiveRange
-            ));
-        }
+        // Step 2: inside one of the company's check-in locations (same rule as the new check-in,
+        // CheckInService.locationAt), not the old single office saved on the organization.
+        if (org == null) throw new BadRequestException("Organization not set");
+        // iPhones report a less precise position; keep the old 40 m extra for them
+        double buffers = "ios".equalsIgnoreCase(locationRequest.getOs()) ? 40.0 : 0.0;
+        checkInService.getObject().locationAt(org, userLat, userLng, buffers); // throws when outside (check-out)
         LocalDate attendanceDate = LocalDate.now();
         LocalTime currentTime = LocalTime.now().withNano(0);
         ScanStatus scanStatus = ScanStatus.CHECK_OUT;
@@ -755,13 +722,6 @@ public class AttendanceService {
             attendanceRepository.save(newAttendance);
         }
 
-        // Step 6: Log for platform comparison
-        System.out.printf(
-                "✅ Check-in success | Distance: %.2fm | Lat: %.6f | Lng: %.6f%n",
-                distance,
-                userLat,
-                userLng
-        );
     }
 
     public void initializeAttendanceForToday() {
