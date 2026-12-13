@@ -149,7 +149,7 @@ Severity guide:
 ## This project (CO-HR)
 
 Read `D:\HRMS\.team\PROJECT.md` first. Besides the checks above, treat these as High or Critical when broken:
-- **Company isolation:** a company/organization id taken from the URL or body instead of `tenant/CurrentCompany`; a repository query by id without `requireOwn` (must give 404 for another company's data); scheduled jobs using `getLoggedInUser()` instead of working per company. One company seeing another's data is Critical.
+- **Company isolation:** a company/organization id taken from the URL or body instead of `common/tenant/CurrentCompany`; a repository query by id without `requireOwn` (must give 404 for another company's data); scheduled jobs using `getLoggedInUser()` instead of working per company. One company seeing another's data is Critical.
 - **Secrets in logs:** passwords, temporary passwords, OTP codes, email tokens or JWTs logged anywhere.
 - **Spring Security:** the JWT filter is an allow-list; every new public path must be deliberate.
 - **Frontend:** the API token lives in `localStorage` (`tid`), so any XSS is account takeover; check `dangerouslySetInnerHTML` and markdown rendering.

@@ -14,9 +14,13 @@ code (for example `KOSIGN-1001`); employees join with that code and HR approves 
 | `D:\HRMS\HRMS_FRONTEND` | Next.js 14, React 18, TypeScript, Tailwind, HeroUI/Chakra. Own git repo. |
 | `D:\HRMS\.team` | Board for work that touches both apps. Each repo also has its own `.team` for repo-only work. |
 
-Backend layout: `controller/`, `service/`, `repository/`, `model/`, `dto/`, `configuration/` (security, JWT),
-`tenant/` (company isolation). Frontend layout: `app/` (routes), `components/`, `backend/` (API calls),
-`lib/` (helpers, `lib/i18n/messages.ts` for EN/KM text), `e2e/` (Playwright).
+Backend layout, by feature under `com.kosign.bizweb_lms`: `attendance/`, `auth/`, `calendar/`, `checkin/`, `device/`,
+`employee/`, `leave/`, `notification/`, `org/`, `overtime/`, `platform/`, `policy/`, `salary/`, `schedule/`, `summary/`,
+each with `controller/`, `service/`, `repository/`, `model/`, `dto/`; shared code in `common/` (`config`, `security`,
+`exception`, `response`, `tenant` (company isolation), `storage`, `util`, `async`). Tests sit in the same package as
+the class they test. Frontend layout: `app/` (routes), `features/<area>/{components,api,hooks}` (feature code),
+`components/` (shared UI: `ui`, `layout`, `lists`, `modal`, `tables`), `hooks/` (shared hooks), `lib/` (helpers,
+`lib/api` for HTTP and files, `lib/i18n/messages.ts` for EN/KM text), `e2e/` (Playwright).
 
 ## Run and test
 | What | Command (Git Bash) |
@@ -33,7 +37,7 @@ Never put passwords in the board, notes or docs.
 
 ## Rules that apply to every change
 1. **Company isolation.** Never trust a company/organization id from the URL or body. Use the signed-in
-   user's company (`tenant/CurrentCompany`, `requireOwn` gives 404 for another company's data). Scheduled jobs
+   user's company (`common/tenant/CurrentCompany`, `requireOwn` gives 404 for another company's data). Scheduled jobs
    work per company, never through `getLoggedInUser()`. A company must never see another company's data.
 2. **Secrets.** No secrets in code, docs or logs. Never log passwords, temporary passwords, OTP codes,
    email tokens or JWTs.
