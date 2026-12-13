@@ -1,12 +1,10 @@
 package com.kosign.bizweb_lms.attendance.controller;
 
 import com.kosign.bizweb_lms.attendance.service.AttendanceReportService;
-
 import com.kosign.bizweb_lms.attendance.dto.AttendanceDailySummaryDto;
 import com.kosign.bizweb_lms.attendance.dto.AttendanceLedgerDto;
 import com.kosign.bizweb_lms.attendance.dto.AttendanceListResponseDto;
 import com.kosign.bizweb_lms.common.response.ApiResponse;
-import com.kosign.bizweb_lms.attendance.service.AttendanceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -17,40 +15,20 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-
+/** Attendance reports for managers and HR (by permission): one person's days, the ledger, and the detailed list. */
 @RestController
-@RequestMapping("/new/manager/admin/attendances")
+@RequestMapping("/team/attendance")
 @RequiredArgsConstructor
-@Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
-public class NewManagerAdminAttendanceController {
-    private final AttendanceService attendanceService;
+@Tag(name = "Team attendance")
+public class TeamAttendanceController {
+
     private final AttendanceReportService attendanceReportService;
 
-//    @GetMapping("/allAttendances")
-//    @Operation(summary = "Get all attendances by organization", description = "Retrieves paginated list of all attendances within the organization for a date range")
-//    public ResponseEntity<ApiResponse<AttendanceListResponseDto>> getAttendancesByOrganization(
-//            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-//            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-//            @RequestParam(defaultValue = "0") int page,
-//            @RequestParam int size,
-//            @RequestParam(defaultValue = "DESC"
-//            ) String sortDirection) {
-//        AttendanceListResponseDto response = attendanceService.listAttendanceByOrganization(startDate, endDate, page,size,sortDirection);
-//        return new ResponseEntity<>(new ApiResponse<>(
-//                true,
-//                HttpStatus.OK.value(),
-//                "Get Attendances by Organization successfully",
-//                response,
-//                LocalDateTime.now()
-//        ), HttpStatus.OK);
-//    }
-
-    @GetMapping("/userAttendances")
+    @GetMapping("/daily")
     @Operation(summary = "Get user attendances by organization", description = "Retrieves attendance summary for a specific user within the organization for a date range. Optional filter: comma-separated values from LT15, 15TO60, GT60, MISS_IN, MISS_OUT, MISS_BOTH")
     public ResponseEntity<ApiResponse<List<AttendanceDailySummaryDto>>> getUserAttendancesByOrganization(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -85,7 +63,6 @@ public class NewManagerAdminAttendanceController {
         List<AttendanceLedgerDto> response = attendanceReportService.listAttendanceLedgerByOrganization(
                 startDate, endDate,dvsn_CD,loginId);
 
-        // Custom message if dvsn_CD was provided but resulted in no data
         String message;
         if (!dvsn_CD.isBlank() && response.isEmpty()) {
             message = "No attendance data found for department code: " + dvsn_CD;
@@ -104,7 +81,7 @@ public class NewManagerAdminAttendanceController {
         ));
     }
 
-    @GetMapping("/users_attendance_detail")
+    @GetMapping("/details")
     @Operation(summary = "Get detailed user attendance summary", description = "Retrieves detailed attendance summary with original records filtered by users and department. Optional filter: comma-separated values from LT15, 15TO60, GT60, MISS_IN, MISS_OUT, MISS_BOTH")
     public ResponseEntity<ApiResponse<List<AttendanceDailySummaryDto>>> getAttendanceSummaryWithDetail(
             @RequestParam("startDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -116,7 +93,6 @@ public class NewManagerAdminAttendanceController {
         List<AttendanceDailySummaryDto> response = attendanceReportService.listAttendanceOriginal(
                 startDate, endDate,loginId,dvsn_CD,filter);
 
-        // Custom message if dvsn_CD was provided but resulted in no data
         String message;
         if  (response.isEmpty()) {
             message = "No attendance data found for the selected filters.";

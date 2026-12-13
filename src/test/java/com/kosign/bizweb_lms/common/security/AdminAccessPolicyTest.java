@@ -21,8 +21,9 @@ class AdminAccessPolicyTest {
         Set<Role> hr = Set.of(Role.HR_ADMIN);
         assertNull(deny("/api/admin/user_management/update/user/a/role/HR_ADMIN", "PUT", hr, null));
         assertNull(deny("/api/admin/salary-import/upload", "POST", hr, null));
-        assertNull(deny("/api/manager/admin/leave/x", "GET", hr, null));
-        assertNull(deny("/api/new/manager/admin/overtime/allOvertimeRequest", "GET", hr, null));
+        assertNull(deny("/api/team/leave-requests", "GET", hr, null));
+        assertNull(deny("/api/team/overtime-requests/1/status/ACCEPTED", "PUT", hr, null));
+        assertNull(deny("/api/admin/leave-requests/1", "DELETE", hr, null));
     }
 
     @Test
@@ -37,15 +38,18 @@ class AdminAccessPolicyTest {
         assertNull(deny("/api/admin/user_management/x/role/USER", "PUT", ceo, Set.of("roles.manage")));
         assertNotNull(deny("/api/admin/user_management/x/role/USER", "PUT", ceo, Set.of("users.manage")));
         // approvals with the default permissions
-        assertNull(deny("/api/new/manager/admin/leave/getAllLeaveRequest", "GET", ceo, CEO_DEFAULT));
+        assertNull(deny("/api/team/leave-requests", "GET", ceo, CEO_DEFAULT));
+        // deleting requests is HR only
+        assertNotNull(deny("/api/admin/leave-requests/1", "DELETE", ceo, CEO_DEFAULT));
+        assertNotNull(deny("/api/admin/overtime-requests/1", "DELETE", ceo, CEO_DEFAULT));
     }
 
     @Test
     void roleLessAccountsGetNothing() {
         Set<Role> none = Set.of();
         assertNotNull(deny("/api/admin/employees", "GET", none, null));
-        assertNotNull(deny("/api/manager/admin/leave/x", "GET", none, null));
-        assertNotNull(deny("/api/new/manager/admin/leave/x", "GET", none, null));
+        assertNotNull(deny("/api/team/leave-requests", "GET", none, null));
+        assertNotNull(deny("/api/team/attendance/ledger", "GET", none, null));
     }
 
     @Test
@@ -54,7 +58,7 @@ class AdminAccessPolicyTest {
         assertNull(deny("/api/admin/announcements", "GET", user, null));
         assertNotNull(deny("/api/admin/announcements", "POST", user, null));
         assertNotNull(deny("/api/admin/leave_balance/x", "GET", user, Set.of("leave.policy")));
-        assertNotNull(deny("/api/new/manager/admin/leave/x", "GET", user, CEO_DEFAULT));
+        assertNotNull(deny("/api/team/leave-requests", "GET", user, CEO_DEFAULT));
         assertNull(deny("/api/admin/org/units", "GET", user, null)); // the org module checks itself
         assertNull(deny("/api/leave/request", "POST", user, null));
         assertNull(deny("/api/v1/checkin", "POST", user, null));
@@ -63,12 +67,15 @@ class AdminAccessPolicyTest {
     @Test
     void managersNeedTheAreaPermissionForApprovals() {
         Set<Role> mgr = Set.of(Role.MANAGER_ADMIN);
-        assertNull(deny("/api/new/manager/admin/leave/x", "GET", mgr, Set.of("leave.manage")));
-        assertNotNull(deny("/api/new/manager/admin/attendances/x", "GET", mgr, Set.of("leave.manage")));
-        assertNull(deny("/api/manager/admin/user_management/x", "GET", mgr, Set.of("leave.manage")));
-        assertNull(deny("/api/manager/admin/leave/x", "GET", mgr, null)); // no company role: built-in defaults
+        assertNull(deny("/api/team/leave-requests/1,2/status/ACCEPTED", "PUT", mgr, Set.of("leave.manage")));
+        assertNotNull(deny("/api/team/attendance/ledger", "GET", mgr, Set.of("leave.manage")));
+        assertNotNull(deny("/api/team/something-else", "GET", mgr, Set.of("leave.manage", "overtime.manage", "attendance.manage")));
+        assertNull(deny("/api/team/overtime-requests", "GET", mgr, null)); // no company role: built-in defaults
+        // removing users is user management, not an approval
+        assertNotNull(deny("/api/admin/user_management/users/someone/remove", "PUT", mgr, Set.of("leave.manage")));
+        assertNotNull(deny("/api/admin/user_management/users/someone/remove", "PUT", mgr, null));
         assertNotNull(deny("/api/admin/employees", "GET", mgr, Set.of("leave.manage")));
-        // HR-only cannot use the manager's own area (unchanged)
-        assertNotNull(deny("/api/manager/something", "GET", Set.of(Role.HR_ADMIN), null));
+        // HR may use every team area
+        assertNull(deny("/api/team/attendance/details", "GET", Set.of(Role.HR_ADMIN), null));
     }
 }

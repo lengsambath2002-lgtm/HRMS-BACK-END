@@ -35,6 +35,22 @@ public class UserManagementController {
     private final UserSyncService userSyncService;
     private final DepartmentService departmentService;
     private final ContractService contractService;
+    private final com.kosign.bizweb_lms.employee.service.EmployeeService employeeService;
+
+    @GetMapping("/users")
+    @Operation(summary = "All active users of my company (HR admins)")
+    public ResponseEntity<ApiResponse<List<UserDto>>> allUsers() {
+        return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), "Get All Users successfully",
+                userService.getAllUser(null), LocalDateTime.now()));
+    }
+
+    @PutMapping("/users/{loginId}/remove")
+    @Operation(summary = "Remove a user (HR admins)",
+            description = "Deactivates the employee, takes them off check-in and removes their devices. Refuses yourself and the last HR admin.")
+    public ResponseEntity<ApiResponse<String>> removeUser(@PathVariable String loginId) {
+        employeeService.removeByLoginId(loginId);
+        return ResponseEntity.ok(new ApiResponse<>(true, HttpStatus.OK.value(), "removed user successfully.", null, LocalDateTime.now()));
+    }
 
     @PostMapping("/sync")
     @Operation(summary = "Sync users", description = "Creates a login account (no password yet) for every employee that has none. Employee data is maintained in HRMS; there is no external directory to pull from.")

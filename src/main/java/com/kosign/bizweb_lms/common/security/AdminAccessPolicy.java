@@ -17,9 +17,9 @@ import java.util.function.Supplier;
  *   <li>other {@code /api/admin/<area>/**}: HR admins, or a company role with the area's permission
  *       ({@link #ADMIN_AREAS}); areas not listed are for HR admins only. Changing roles needs
  *       {@code roles.manage}.</li>
- *   <li>{@code /api/manager/admin/**}, {@code /api/new/manager/admin/**} (approvals): HR admins, or a
- *       manager/CEO role with the area's "manage" permission.</li>
- *   <li>other {@code /api/manager/**}, {@code /api/new/**}: managers and CEOs, not HR-only or employees.</li>
+ *   <li>{@code /api/team/<area>/**} (approving and reviewing the team's requests and attendance): HR
+ *       admins, or a manager/CEO role with the area's "manage" permission ({@link #TEAM_AREAS}); areas
+ *       not listed are refused.</li>
  * </ul>
  */
 public final class AdminAccessPolicy {
@@ -43,13 +43,11 @@ public final class AdminAccessPolicy {
             Map.entry("user_management", "users.manage"),
             Map.entry("manage-user", "users.manage"));
 
-    /** First path segment after .../manager/admin/ → permission needed (null = any of the three). */
-    static final Map<String, String> APPROVAL_AREAS = Map.of(
-            "leave", "leave.manage",
-            "overtime", "overtime.manage",
-            "attendances", "attendance.manage");
-
-    private static final Set<String> ANY_APPROVAL = Set.of("leave.manage", "overtime.manage", "attendance.manage");
+    /** First path segment after /api/team/ → permission a manager or CEO needs. */
+    static final Map<String, String> TEAM_AREAS = Map.of(
+            "leave-requests", "leave.manage",
+            "overtime-requests", "overtime.manage",
+            "attendance", "attendance.manage");
 
     /**
      * Null when the request may go on, otherwise the reason it is refused (403).
@@ -77,21 +75,14 @@ public final class AdminAccessPolicy {
             return p != null && p.contains(needed) ? null : "Access Denied: needs permission " + needed;
         }
 
-        String approvals = null;
-        if (uri.startsWith("/api/manager/admin/")) approvals = uri.substring("/api/manager/admin/".length());
-        else if (uri.startsWith("/api/new/manager/admin/")) approvals = uri.substring("/api/new/manager/admin/".length());
-        if (approvals != null) {
+        if (uri.startsWith("/api/team/") || uri.equals("/api/team")) {
+            String needed = TEAM_AREAS.get(firstSegment(uri.length() > "/api/team/".length() ? uri.substring("/api/team/".length()) : ""));
+            if (needed == null) return "Access Denied";
             if (hr) return null;
             if (!managerLike) return "Access Denied";
             Set<String> p = permissions.get();
             if (p == null) return null; // manager/CEO without a company role: the built-in defaults apply
-            String needed = APPROVAL_AREAS.get(firstSegment(approvals));
-            boolean ok = needed == null ? p.stream().anyMatch(ANY_APPROVAL::contains) : p.contains(needed);
-            return ok ? null : "Access Denied: needs permission " + (needed == null ? "to manage requests" : needed);
-        }
-
-        if (uri.startsWith("/api/manager") || uri.startsWith("/api/new")) {
-            return managerLike ? null : "Access Denied";
+            return p.contains(needed) ? null : "Access Denied: needs permission " + needed;
         }
         return null;
     }

@@ -1,7 +1,6 @@
 package com.kosign.bizweb_lms.leave.controller;
 
 import com.kosign.bizweb_lms.leave.service.LeaveQueryService;
-
 import com.kosign.bizweb_lms.leave.dto.LeaveRequestSummaryResponseDTO;
 import com.kosign.bizweb_lms.leave.dto.LeaveResponseDTO;
 import com.kosign.bizweb_lms.common.response.ApiResponseV2;
@@ -27,20 +26,24 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import com.kosign.bizweb_lms.leave.service.LeaveApprovalService;
+import com.kosign.bizweb_lms.leave.model.LeaveStatus;
+import org.springframework.web.bind.annotation.*;
 
+/** Other people's leave requests: managers and HR list and approve them under /team (by permission), HR deletes them under /admin. */
 @RestController
-@RequestMapping("/new/manager/admin/leave")
 @RequiredArgsConstructor
-@Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
-public class NewManagerAdminLeaveController {
+@Tag(name = "Leave management")
+public class LeaveManagementController {
+
     private final LeaveService leaveService;
     private final LeaveQueryService leaveQueryService;
+    private final LeaveApprovalService leaveApprovalService;
 
-    @DeleteMapping("/{leaveId}")
+    @DeleteMapping("/admin/leave-requests/{leaveId}")
     @Operation(summary = "Delete a leave request (HR admins)",
             description = "Deletes a leave request of the signed-in HR admin's company, with its history and attachment.")
     public ResponseEntity<com.kosign.bizweb_lms.common.response.ApiResponse<Void>> deleteLeave(@PathVariable Long leaveId) {
@@ -48,7 +51,7 @@ public class NewManagerAdminLeaveController {
         return ResponseEntity.ok(new com.kosign.bizweb_lms.common.response.ApiResponse<>(true, 200, "Leave request deleted.", null, java.time.LocalDateTime.now()));
     }
 
-    @GetMapping("/getAllLeaveRequest")
+    @GetMapping("/team/leave-requests")
     @Operation(
         summary = "Get all leave requests with status counts",
         description = "Retrieves paginated list of all leave requests within a date range for managers/admins. " +
@@ -116,5 +119,21 @@ public class NewManagerAdminLeaveController {
                     .date(LocalDateTime.now())
                     .build(), HttpStatus.FORBIDDEN);
         }
+    }
+
+    @PutMapping("/team/leave-requests/{leave_id}/status/{leaveStatus}")
+    @Operation(summary = "Update leave request status", description = "Updates the status of one or more leave requests for a specific user")
+    public ResponseEntity<com.kosign.bizweb_lms.common.response.ApiResponse<String>> updateStatus(
+            @PathVariable LeaveStatus leaveStatus,
+            @PathVariable("leave_id") List<Long> leaveId) {
+
+        leaveApprovalService.updateLeaveStatus(leaveId, leaveStatus);
+        return new ResponseEntity<>(new com.kosign.bizweb_lms.common.response.ApiResponse<>(
+                true,
+                HttpStatus.OK.value(),
+                "Update Leave Status successfully",
+                null,
+                LocalDateTime.now()
+        ), HttpStatus.OK);
     }
 }

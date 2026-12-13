@@ -166,6 +166,19 @@ public class EmployeeService {
         return view(user, accountAdminService.loginStatuses(user.getOrganization().getId()));
     }
 
+    /**
+     * HR removes an employee by sign-in id: the same checks as deactivating (not yourself, not the
+     * company's last HR admin), then the employee is taken off check-in and their devices are removed.
+     */
+    @Transactional
+    public void removeByLoginId(String loginId) {
+        String orgId = requireHr().getOrganization().getId();
+        User user = userRepository.findByLoginIdAndOrganization_Id(loginId, orgId)
+                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Employee not found."));
+        setActive(user.getId(), false);
+        userService.removeUserByUpdateActiveStatus(loginId);
+    }
+
     /** Creates a login (with a temporary password) for an employee that has none. */
     @Transactional
     public Map<String, Object> createLogin(Long id) {
