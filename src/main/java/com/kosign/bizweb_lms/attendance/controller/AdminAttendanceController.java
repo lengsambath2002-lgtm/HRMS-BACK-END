@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.attendance.controller;
 
+import com.kosign.bizweb_lms.attendance.service.AttendanceReportService;
+
 import com.kosign.bizweb_lms.attendance.dto.AttendanceListResponseDto;
 import com.kosign.bizweb_lms.attendance.dto.AttendanceSettingHourDto;
 import com.kosign.bizweb_lms.attendance.dto.CurrentAttendanceDto;
@@ -22,10 +24,12 @@ public class AdminAttendanceController {
 
     private final AttendanceService attendanceService;
 
+    private final AttendanceReportService attendanceReportService;
+
     @GetMapping("/all-attendance/total/current-date")
     @Operation(summary = "Get current date attendance summary", description = "Retrieves attendance summary for all users on the current date")
     public ResponseEntity<ApiResponse<CurrentAttendanceDto>> getAllTotalAttendanceCurrentDate() {
-        CurrentAttendanceDto currentAttendanceDto = attendanceService.getAttendanceSummaryForToday();
+        CurrentAttendanceDto currentAttendanceDto = attendanceReportService.getAttendanceSummaryForToday();
         try {
             return new ResponseEntity<>(new ApiResponse<>(
                     true,

@@ -1,5 +1,8 @@
 package com.kosign.bizweb_lms.attendance.controller;
 
+import com.kosign.bizweb_lms.attendance.service.AttendanceScanService;
+import com.kosign.bizweb_lms.attendance.service.AttendanceReportService;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kosign.bizweb_lms.auth.dto.OtpConfirmRequest;
@@ -28,6 +31,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AttendanceController {
     private final AttendanceService attendanceService;
+    private final AttendanceScanService attendanceScanService;
+    private final AttendanceReportService attendanceReportService;
     private final HttpServletRequest request;
     private final OtpService otpService;
 
@@ -73,7 +78,7 @@ public class AttendanceController {
             }
 
             // Step 2: If OTP is valid, record check-in
-            attendanceService.recordScanCheckIn();
+            attendanceScanService.recordScanCheckIn();
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),
@@ -131,7 +136,7 @@ public class AttendanceController {
                 ));
             }
 
-            attendanceService.recordScanCheckOut();
+            attendanceScanService.recordScanCheckOut();
 
             return ResponseEntity.ok(new ApiResponse<>(
                     true,
@@ -156,7 +161,7 @@ public class AttendanceController {
             @RequestParam("scan_key") String scanKey
     ) throws Exception {
         System.out.println("request " + locationrequest);
-        attendanceService.recordScanCheckIn(locationrequest, scanKey);
+        attendanceScanService.recordScanCheckIn(locationrequest, scanKey);
         return ResponseEntity.ok(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -172,7 +177,7 @@ public class AttendanceController {
             @RequestBody LocationRequest locationrequest,
             @RequestParam("scan_key") String scanKey
     ) throws Exception {
-        attendanceService.recordScanCheckOut(locationrequest, scanKey);
+        attendanceScanService.recordScanCheckOut(locationrequest, scanKey);
         return ResponseEntity.ok(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -188,7 +193,7 @@ public class AttendanceController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) String filter) {
-        UserAttendancePresentResponseDto result = attendanceService.getAttendanceByUserPresent(startDate, endDate, filter);
+        UserAttendancePresentResponseDto result = attendanceReportService.getAttendanceByUserPresent(startDate, endDate, filter);
         if (result.getAttendance().isEmpty()) {
             return new ResponseEntity<>(new ApiResponse<>(
                     true,
@@ -227,7 +232,7 @@ public class AttendanceController {
 //                                                                                               @RequestParam(defaultValue = "0") int page,
 //                                                                                               @RequestParam(defaultValue = "10") int size,
 //                                                                                               @RequestParam(defaultValue = "DESC") String sortDirection) {
-//        List<NewAttendanceSummary> attendanceSummary = attendanceService.getFirstAndLastScansByUsers(
+//        List<NewAttendanceSummary> attendanceSummary = attendanceReportService.getFirstAndLastScansByUsers(
 //                startDate, endDate, page, size, sortDirection);
 //        return new ResponseEntity<>(new ApiResponse<>(
 //                true,

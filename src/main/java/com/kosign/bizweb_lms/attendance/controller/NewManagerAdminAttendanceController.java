@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.attendance.controller;
 
+import com.kosign.bizweb_lms.attendance.service.AttendanceReportService;
+
 import com.kosign.bizweb_lms.attendance.dto.AttendanceDailySummaryDto;
 import com.kosign.bizweb_lms.attendance.dto.AttendanceLedgerDto;
 import com.kosign.bizweb_lms.attendance.dto.AttendanceListResponseDto;
@@ -27,6 +29,7 @@ import java.util.List;
 @Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class NewManagerAdminAttendanceController {
     private final AttendanceService attendanceService;
+    private final AttendanceReportService attendanceReportService;
 
 //    @GetMapping("/allAttendances")
 //    @Operation(summary = "Get all attendances by organization", description = "Retrieves paginated list of all attendances within the organization for a date range")
@@ -55,7 +58,7 @@ public class NewManagerAdminAttendanceController {
             @RequestParam String loginId,
             @RequestParam(required = false) String filter
     ) {
-        List<AttendanceDailySummaryDto> response = attendanceService.listUserByTypeOfTotalAttendanceByOrganization(
+        List<AttendanceDailySummaryDto> response = attendanceReportService.listUserByTypeOfTotalAttendanceByOrganization(
                 startDate,
                 endDate,
                 loginId,
@@ -79,7 +82,7 @@ public class NewManagerAdminAttendanceController {
             @RequestParam(name = "loginId", required = false, defaultValue = "") List<String> loginId
     ) {
 
-        List<AttendanceLedgerDto> response = attendanceService.listAttendanceLedgerByOrganization(
+        List<AttendanceLedgerDto> response = attendanceReportService.listAttendanceLedgerByOrganization(
                 startDate, endDate,dvsn_CD,loginId);
 
         // Custom message if dvsn_CD was provided but resulted in no data
@@ -110,7 +113,7 @@ public class NewManagerAdminAttendanceController {
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD,
             @RequestParam(name = "filter", required = false) String filter
     ){
-        List<AttendanceDailySummaryDto> response = attendanceService.listAttendanceOriginal(
+        List<AttendanceDailySummaryDto> response = attendanceReportService.listAttendanceOriginal(
                 startDate, endDate,loginId,dvsn_CD,filter);
 
         // Custom message if dvsn_CD was provided but resulted in no data

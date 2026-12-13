@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.summary.controller;
 
+import com.kosign.bizweb_lms.attendance.service.AttendanceReportService;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kosign.bizweb_lms.notification.dto.AnnouncementResponseDto;
@@ -41,7 +43,7 @@ public class UserSummaryController {
     private final ManageUserSevice manageUserSevice;
     private final OvertimeBalanceService overtimeBalanceService;
     private final AnnouncementService announcementService;
-    private final AttendanceService attendanceService;
+    private final AttendanceReportService attendanceReportService;
 
     @GetMapping
     @Operation(
@@ -236,7 +238,7 @@ public class UserSummaryController {
     public ResponseEntity<ApiResponse<List<AttendancePenaltyProjection>>> getAttendancePenalty(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
-        List<AttendancePenaltyProjection> result = attendanceService.getAttendancePenalty(startDate, endDate);
+        List<AttendancePenaltyProjection> result = attendanceReportService.getAttendancePenalty(startDate, endDate);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
