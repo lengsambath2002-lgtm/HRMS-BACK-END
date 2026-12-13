@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.overtime.controller;
 
+import com.kosign.bizweb_lms.overtime.service.OvertimeApprovalService;
+
 import com.kosign.bizweb_lms.overtime.model.OverTimeStatus;
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.overtime.service.OverTimeRequestService;
@@ -18,7 +20,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class ManagerAdminOverTimeRequestController {
-    private final OverTimeRequestService overTimeRequestService;
+    private final OvertimeApprovalService overtimeApprovalService;
 
 
 
@@ -28,7 +30,7 @@ public class ManagerAdminOverTimeRequestController {
             @PathVariable("overtimeStatus") OverTimeStatus overTimeStatus,
             @PathVariable("overtime_request_id") List<Long> overtimeRequestId) {
         try {
-            overTimeRequestService.updateOverTimeStatus(overtimeRequestId, overTimeStatus);
+            overtimeApprovalService.updateOverTimeStatus(overtimeRequestId, overTimeStatus);
             return new ResponseEntity<>(new ApiResponse<>(
                     true,
                     HttpStatus.OK.value(),

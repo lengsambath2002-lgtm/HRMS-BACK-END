@@ -1,5 +1,8 @@
 package com.kosign.bizweb_lms.overtime.controller;
 
+import com.kosign.bizweb_lms.overtime.service.OvertimeApprovalService;
+import com.kosign.bizweb_lms.overtime.service.OvertimeQueryService;
+
 import com.kosign.bizweb_lms.overtime.dto.OvertimeRequestSummaryResponseDTO;
 import com.kosign.bizweb_lms.overtime.dto.OverTimeRequestDTO;
 import com.kosign.bizweb_lms.overtime.dto.OverTimeResponseDto;
@@ -29,6 +32,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OverTimeRequestController {
     private final OverTimeRequestService overTimeRequestService;
+    private final OvertimeApprovalService overtimeApprovalService;
+    private final OvertimeQueryService overtimeQueryService;
 
     @GetMapping("/overtime_types")
     @Operation(summary = "Get all overtime types", description = "Retrieves a list of all available overtime types in the system")
@@ -77,7 +82,7 @@ public class OverTimeRequestController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam int size,
             @RequestParam(defaultValue = "DESC") String sortDirection) {
-        OvertimeRequestSummaryResponseDTO summaryResponse = overTimeRequestService.getLoggedInUserOvertimeRequestsWithCounts(startDate, endDate, page, size, sortDirection);
+        OvertimeRequestSummaryResponseDTO summaryResponse = overtimeQueryService.getLoggedInUserOvertimeRequestsWithCounts(startDate, endDate, page, size, sortDirection);
         Page<OverTimeResponseDto> overtimeRequestsPage = summaryResponse.getOvertimeRequests();
         PagedResponse<OverTimeResponseDto> response = new PagedResponse<>(
                 overtimeRequestsPage.getContent(),
@@ -103,7 +108,7 @@ public class OverTimeRequestController {
     @GetMapping("/overtime_request_id/{overTimeRequestId}")
     @Operation(summary = "Get overtime request by ID", description = "Retrieves a specific overtime request by ID for the logged-in user")
     public ResponseEntity<ApiResponse<OverTimeResponseDto>>getOverTimeRequestByOverTimeRequestIdAndUserLogIn(@PathVariable("overTimeRequestId") Long overTimeRequestId){
-        OverTimeResponseDto overtimeRequest = overTimeRequestService.getLoggedInUserOvertimeRequestsByOverTimeId(overTimeRequestId);
+        OverTimeResponseDto overtimeRequest = overtimeQueryService.getLoggedInUserOvertimeRequestsByOverTimeId(overTimeRequestId);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -141,7 +146,7 @@ public class OverTimeRequestController {
     @GetMapping("/get/all/overtime/user_login/{year}")
     @Operation(summary = "Get overtime requests by year", description = "Retrieves all overtime requests for the logged-in user for a specific year")
     public ResponseEntity<ApiResponse<List<OverTimeResponseDto>>>getOvertimeByYearWithUserLogin(@PathVariable("year") int year){
-        List<OverTimeResponseDto> overTimeResponseDtos = overTimeRequestService.getOverTimeByYearWithUserLogin(year);
+        List<OverTimeResponseDto> overTimeResponseDtos = overtimeQueryService.getOverTimeByYearWithUserLogin(year);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -160,7 +165,7 @@ public class OverTimeRequestController {
                                                                                          @RequestParam(defaultValue = "0") int page,
                                                                                          @RequestParam int size,
                                                                                          @RequestParam(defaultValue = "DESC") String sortDirection){
-        List<OverTimeResponseDto> overTimeResponseDtos = overTimeRequestService.getOverTimeByDepartment(departmentId,startDate,endDate,page,size,sortDirection);
+        List<OverTimeResponseDto> overTimeResponseDtos = overtimeQueryService.getOverTimeByDepartment(departmentId,startDate,endDate,page,size,sortDirection);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -176,7 +181,7 @@ public class OverTimeRequestController {
 //            @RequestParam(name = "overtimeStatus", defaultValue = "REJECTED") String status
 //    ){
 //        try {
-//            boolean isApproved = overTimeRequestService.updateOvertimeStatus(overtimeIds, status);
+//            boolean isApproved = overtimeApprovalService.updateOvertimeStatus(overtimeIds, status);
 //            return new ResponseEntity<>(new ApiResponse<>(
 //                    true,
 //                    HttpStatus.OK.value(),

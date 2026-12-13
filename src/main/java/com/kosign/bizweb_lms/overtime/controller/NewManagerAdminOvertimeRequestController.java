@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.overtime.controller;
 
+import com.kosign.bizweb_lms.overtime.service.OvertimeQueryService;
+
 import com.kosign.bizweb_lms.overtime.dto.OverTimeResponseDto;
 import com.kosign.bizweb_lms.overtime.dto.OvertimeRequestSummaryResponseDTO;
 import com.kosign.bizweb_lms.common.response.ApiResponseV2;
@@ -36,6 +38,7 @@ import java.util.List;
 @Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class NewManagerAdminOvertimeRequestController {
     private final OverTimeRequestService overTimeRequestService;
+    private final OvertimeQueryService overtimeQueryService;
 
     @DeleteMapping("/{overtimeId}")
     @io.swagger.v3.oas.annotations.Operation(summary = "Delete an overtime request (HR admins)",
@@ -80,7 +83,7 @@ public class NewManagerAdminOvertimeRequestController {
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD
             ){
         try {
-            OvertimeRequestSummaryResponseDTO summaryResponse = overTimeRequestService.findAllOvertimeRequest(startDate, endDate, dvsn_CD, page, size, sortDirection);
+            OvertimeRequestSummaryResponseDTO summaryResponse = overtimeQueryService.findAllOvertimeRequest(startDate, endDate, dvsn_CD, page, size, sortDirection);
             Page<OverTimeResponseDto> overtimeRequestPage = summaryResponse.getOvertimeRequests();
             
             PagedResponse<OverTimeResponseDto> response = new PagedResponse<>(
