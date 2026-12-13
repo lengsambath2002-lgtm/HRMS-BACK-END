@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.notification.service;
 
+import com.kosign.bizweb_lms.leave.service.LeaveQueryService;
+
 import com.kosign.bizweb_lms.device.repository.DeviceManagementRepository;
 import com.kosign.bizweb_lms.employee.model.User;
 import com.kosign.bizweb_lms.leave.repository.LeaveRepository;
@@ -30,7 +32,6 @@ import com.kosign.bizweb_lms.leave.model.LeaveStatus;
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.device.service.DeviceService;
 import com.kosign.bizweb_lms.notification.service.WebPushService;
-import com.kosign.bizweb_lms.leave.service.LeaveService;
 import com.kosign.bizweb_lms.employee.service.UserService;
 import com.kosign.bizweb_lms.common.tenant.CurrentCompany;
 import jakarta.transaction.Transactional;
@@ -59,14 +60,14 @@ public class NotificationService {
     private final DepartmentRepository departmentRepository;
     private final OverTimeRequestRepository overTimeRequestRepository;
     private final FirebaseMessaging fcm;
-    private final LeaveService leaveService;
+    private final LeaveQueryService leaveQueryService;
     private final LeaveRepository leaveRepository;
     private final DeviceManagementRepository deviceManagementRepository;
     private final DeviceService deviceService;
     private final WebPushService webPushService;
     private final CurrentCompany currentCompany;
 
-    public NotificationService(UserService userService, NotificationRepository notificationRepository, UserNotificationRepository userNotificationRepository, UserNotificationReceiverRepository userNotificationReceiverRepository, DepartmentRepository departmentRepository, OverTimeRequestRepository overTimeRequestRepository, FirebaseMessaging fcm, @Lazy LeaveService leaveService, DeviceManagementRepository deviceManagementRepository, DeviceService deviceService, WebPushService webPushService, LeaveRepository leaveRepository, CurrentCompany currentCompany) {
+    public NotificationService(UserService userService, NotificationRepository notificationRepository, UserNotificationRepository userNotificationRepository, UserNotificationReceiverRepository userNotificationReceiverRepository, DepartmentRepository departmentRepository, OverTimeRequestRepository overTimeRequestRepository, FirebaseMessaging fcm, @Lazy LeaveQueryService leaveQueryService, DeviceManagementRepository deviceManagementRepository, DeviceService deviceService, WebPushService webPushService, LeaveRepository leaveRepository, CurrentCompany currentCompany) {
         this.userService = userService;
         this.notificationRepository = notificationRepository;
         this.userNotificationRepository = userNotificationRepository;
@@ -75,7 +76,7 @@ public class NotificationService {
         this.overTimeRequestRepository          = overTimeRequestRepository;
         this.leaveRepository = leaveRepository;
         this.fcm                                = fcm;
-        this.leaveService                       = leaveService;
+        this.leaveQueryService                  = leaveQueryService;
         this.deviceManagementRepository = deviceManagementRepository;
         this.deviceService = deviceService;
         this.webPushService = webPushService;
@@ -482,13 +483,13 @@ public class NotificationService {
                 .filter(notification -> notification.getTitle() == null || !isRequestIdExist(notification.getRequestId()) && !isOvertimeRequest(notification.getRequestId()))
                 .filter(notification -> {
                     try{
-                        Long senderId = leaveService.getLeaveById(notification.getRequestId()).getUser().getId();
+                        Long senderId = leaveQueryService.getLeaveById(notification.getRequestId()).getUser().getId();
                         return (notification.getSender().getId().equals(senderId));
                     }catch (Exception e){
                         System.out.println("Leave not fount for requestId : "+notification.getRequestId());
                         return false;
                     }
-//                    Long userid = leaveService.getLeaveById(notification.getRequ estId()).getUser().getId();
+//                    Long userid = leaveQueryService.getLeaveById(notification.getRequ estId()).getUser().getId();
 //                    return !(notification.getSender().getId() == userid);
                 })
                 .sorted(Comparator.comparing(UserNotification::getCreatedDate).reversed())

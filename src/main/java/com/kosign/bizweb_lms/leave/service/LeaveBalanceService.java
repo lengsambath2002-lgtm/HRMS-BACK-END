@@ -63,7 +63,7 @@ import java.util.stream.Collectors;
 public class LeaveBalanceService {
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final UserService userService;
-    private final LeaveService leaveService;
+    private final LeaveQueryService leaveQueryService;
     private final UserRepository userRepository;
     private final LeaveTypeRepository leaveTypeRepository;
     private final ManageUserSevice manageUserSevice;
@@ -532,7 +532,7 @@ public class LeaveBalanceService {
     public Map<String, Object> getLeaveStatus(int year) {
         List<LeaveBalance> leaveBalances = getLeaveBalances(year);
         Map<String, Object> response = new HashMap<>();
-        Map<String, Double> leaveCounts = leaveService.getCountOfLeavesByLeaveType(year);
+        Map<String, Double> leaveCounts = leaveQueryService.getCountOfLeavesByLeaveType(year);
         
         // Get base balances (entitlement - original balance)
         Double annualLeaveBalance = 0.0;

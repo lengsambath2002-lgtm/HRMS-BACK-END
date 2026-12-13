@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.leave.controller;
 
+import com.kosign.bizweb_lms.leave.service.LeaveApprovalService;
+
 import com.kosign.bizweb_lms.leave.model.LeaveStatus;
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.leave.service.LeaveService;
@@ -18,7 +20,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class ManagerAdminLeaveController {
-    private final LeaveService leaveService;
+    private final LeaveApprovalService leaveApprovalService;
 
     @PutMapping("/updateLeave/{leave_id}/{leaveStatus}")
     @Operation(summary = "Update leave request status", description = "Updates the status of one or more leave requests for a specific user")
@@ -26,7 +28,7 @@ public class ManagerAdminLeaveController {
             @PathVariable LeaveStatus leaveStatus,
             @PathVariable("leave_id") List<Long> leaveId) {
 
-        leaveService.updateLeaveStatus(leaveId, leaveStatus);
+        leaveApprovalService.updateLeaveStatus(leaveId, leaveStatus);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),

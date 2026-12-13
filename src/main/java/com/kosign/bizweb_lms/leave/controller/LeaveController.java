@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.leave.controller;
 
+import com.kosign.bizweb_lms.leave.service.LeaveQueryService;
+
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.common.response.ApiResponseV2;
 import com.kosign.bizweb_lms.common.response.PagedResponse;
@@ -33,6 +35,7 @@ import java.util.Map;
 @RequestMapping("/leave")
 public class LeaveController {
     private final LeaveService leaveService;
+    private final LeaveQueryService leaveQueryService;
     private final LeaveBalanceService leaveBalanceService;
     private final LeaveTypeService leaveTypeService;
 
@@ -95,7 +98,7 @@ public class LeaveController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam int size,
             @RequestParam(defaultValue = "DESC") String sortDirection) throws Exception {
-        LeaveRequestSummaryResponseDTO summaryResponse = leaveService.getLoggedInUserLeavesWithCounts(startDate, endDate, page, size, sortDirection);
+        LeaveRequestSummaryResponseDTO summaryResponse = leaveQueryService.getLoggedInUserLeavesWithCounts(startDate, endDate, page, size, sortDirection);
         Page<LeaveResponseDTO> leavesPage = summaryResponse.getLeaveRequests();
         PagedResponse<LeaveResponseDTO> response = new PagedResponse<>(
                 leavesPage.getContent(),
@@ -134,7 +137,7 @@ public class LeaveController {
     @GetMapping("/getLeaveBy/{leave_Id}")
     @Operation(summary = "Get leave request by ID", description = "Retrieves a specific leave request by its ID")
     public ResponseEntity<ApiResponse<LeaveResponseDTO>>getLeaveById(@PathVariable("leave_Id")Long leave_Id) throws Exception {
-        LeaveResponseDTO optionalLeave = leaveService.getLeaveById(leave_Id);
+        LeaveResponseDTO optionalLeave = leaveQueryService.getLeaveById(leave_Id);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -147,7 +150,7 @@ public class LeaveController {
     @GetMapping("/get/leave/{leaveTypeId}")
     @Operation(summary = "Get leaves by leave type", description = "Retrieves all leave requests of a specific leave type")
     public ResponseEntity<ApiResponse<List<LeaveResponseDTO>>>getLeaveByLeaveTypeId(@PathVariable("leaveTypeId") String leaveTypeId) throws Exception {
-        List<LeaveResponseDTO> leaveResponseDTOS = leaveService.getLeaveByLeaveTypeId(leaveTypeId);
+        List<LeaveResponseDTO> leaveResponseDTOS = leaveQueryService.getLeaveByLeaveTypeId(leaveTypeId);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -160,7 +163,7 @@ public class LeaveController {
     @GetMapping("/get/leave/login_user/{year}")
     @Operation(summary = "Get leaves by year", description = "Retrieves all leave requests for the logged-in user for a specific year")
     public ResponseEntity<ApiResponse<List<LeaveResponseDTO>>>getLeaveByUserLoginWithYear(int year) throws Exception {
-        List<LeaveResponseDTO> leaveResponseDTOS= leaveService.getLeaveByYearWithUserLogin(year);
+        List<LeaveResponseDTO> leaveResponseDTOS= leaveQueryService.getLeaveByYearWithUserLogin(year);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -177,7 +180,7 @@ public class LeaveController {
                                                                                      @RequestParam(defaultValue = "0") int page,
                                                                                      @RequestParam int size,
                                                                                      @RequestParam(defaultValue = "DESC") String sortDirection) throws Exception {
-        List<LeaveResponseDTO> leaveResponseDTOS= leaveService.getLeaveByDepartment(departmentId,startDate,endDate,page,size, sortDirection);
+        List<LeaveResponseDTO> leaveResponseDTOS= leaveQueryService.getLeaveByDepartment(departmentId,startDate,endDate,page,size, sortDirection);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -194,7 +197,7 @@ public class LeaveController {
                                                                 @RequestParam(defaultValue = "0") int page,
                                                                 @RequestParam int size,
                                                                 @RequestParam(defaultValue = "DESC") String sortDirection) throws Exception{
-        List<LeaveResponseDTO>leaveResponseDTOS= leaveService.getLeaveByTeamMember(departmentId,startDate,endDate,page,size,sortDirection);
+        List<LeaveResponseDTO>leaveResponseDTOS= leaveQueryService.getLeaveByTeamMember(departmentId,startDate,endDate,page,size,sortDirection);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,
                 HttpStatus.OK.value(),
@@ -211,7 +214,7 @@ public class LeaveController {
             @RequestParam("end_date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD
     ) {
-        List<LeaveByUserListDTO> leaveByUserListDTOList = leaveService
+        List<LeaveByUserListDTO> leaveByUserListDTOList = leaveQueryService
                 .getAllLeavesInTimeframe(startDate, endDate, dvsn_CD);
         return new ResponseEntity<>(new ApiResponse<>(
                 true,

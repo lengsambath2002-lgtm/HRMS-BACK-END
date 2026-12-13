@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.leave.controller;
 
+import com.kosign.bizweb_lms.leave.service.LeaveQueryService;
+
 import com.kosign.bizweb_lms.leave.dto.LeaveRequestSummaryResponseDTO;
 import com.kosign.bizweb_lms.leave.dto.LeaveResponseDTO;
 import com.kosign.bizweb_lms.common.response.ApiResponseV2;
@@ -36,6 +38,7 @@ import java.util.List;
 @Tag(name = "New/Manager/Admin", description = "\uD83D\uDC68\uD83C\uDFFB\u200D\uD83D\uDCBB")
 public class NewManagerAdminLeaveController {
     private final LeaveService leaveService;
+    private final LeaveQueryService leaveQueryService;
 
     @DeleteMapping("/{leaveId}")
     @Operation(summary = "Delete a leave request (HR admins)",
@@ -78,7 +81,7 @@ public class NewManagerAdminLeaveController {
             @Parameter(description = "Department code filter (optional)", example = "ENG")
             @RequestParam(name = "dvsn_CD", required = false, defaultValue = "") String dvsn_CD){
         try {
-            LeaveRequestSummaryResponseDTO summaryResponse = leaveService.getAllLeavRequest(startDate, endDate, page, size, sortDirection, dvsn_CD);
+            LeaveRequestSummaryResponseDTO summaryResponse = leaveQueryService.getAllLeavRequest(startDate, endDate, page, size, sortDirection, dvsn_CD);
             Page<LeaveResponseDTO> dataPage = summaryResponse.getLeaveRequests();
             
             PagedResponse<LeaveResponseDTO> response = new PagedResponse<>(
