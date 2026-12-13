@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.platform.controller;
 
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
+
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
 import com.kosign.bizweb_lms.platform.service.PlatformAdminService;
@@ -23,7 +25,7 @@ public class PlatformAdminController {
 
     private final SetupService setupService;
     private final PlatformAdminService platformAdminService;
-    private final LocalAuthService authService;
+    private final AccountAdminService accountAdminService;
 
     @GetMapping("/v1/setup/status")
     @Operation(summary = "Whether first-run setup is still needed (no platform admin exists yet)")
@@ -60,7 +62,7 @@ public class PlatformAdminController {
     @PostMapping("/platform/companies/{orgId}/users/{userId}/reset-password")
     @Operation(summary = "Email a temporary password to a user of any company (e.g. a locked-out HR admin)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> resetPassword(@PathVariable String orgId, @PathVariable String userId) {
-        return ok("A temporary password was emailed.", authService.platformResetPassword(orgId, userId));
+        return ok("A temporary password was emailed.", accountAdminService.platformResetPassword(orgId, userId));
     }
 
     private static <T> ResponseEntity<ApiResponse<T>> ok(String message, T payload) {

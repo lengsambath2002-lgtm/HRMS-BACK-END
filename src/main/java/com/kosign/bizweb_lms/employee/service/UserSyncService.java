@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.employee.service;
 
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
+
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -16,11 +18,11 @@ public class UserSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(UserSyncService.class);
 
-    private final LocalAuthService localAuthService;
+    private final AccountAdminService accountAdminService;
 
     /** Creates a login account for every employee that has none; returns how many were created. */
     public int syncLocalAccounts() {
-        int created = localAuthService.provisionMissingAccountsForMyCompany();
+        int created = accountAdminService.provisionMissingAccountsForMyCompany();
         log.info("Local account sync: {} account(s) created", created);
         return created;
     }

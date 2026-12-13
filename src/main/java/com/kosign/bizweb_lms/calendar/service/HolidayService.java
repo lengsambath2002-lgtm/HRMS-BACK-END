@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 public class HolidayService {
 
     private final HolidayRepository holidayRepository;
-    private final com.kosign.bizweb_lms.auth.service.LocalAuthService localAuthService;
+    private final com.kosign.bizweb_lms.auth.service.AuthCurrentUser authCurrentUser;
     private final CalendarificProperties calendarificProperties;
     private final RestTemplate restTemplate;
 
@@ -59,7 +59,7 @@ public class HolidayService {
 
 
     public void getPublicHolidays() {
-        if (!localAuthService.isPlatformAdmin()) {
+        if (!authCurrentUser.isPlatformAdmin()) {
             throw new com.kosign.bizweb_lms.common.exception.AuthException(org.springframework.http.HttpStatus.FORBIDDEN,
                     "Only platform admins can load the shared holiday list.");
         }

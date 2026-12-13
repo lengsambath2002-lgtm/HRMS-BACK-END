@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.employee.service;
 
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
+
 import com.kosign.bizweb_lms.auth.dto.OtpConfirmRequest;
 import com.kosign.bizweb_lms.device.model.DeviceSession;
 import com.kosign.bizweb_lms.device.model.DeviceStatus;
@@ -85,7 +87,7 @@ public class UserService {
 
     @Autowired
     @org.springframework.context.annotation.Lazy
-    private LocalAuthService localAuthService;
+    private AccountAdminService accountAdminService;
     
     @Autowired
     private ApplicationContext applicationContext;
@@ -586,7 +588,7 @@ public class UserService {
      */
     public ResponseEntity<?> deleteAuth(OtpConfirmRequest otpConfirmRequest) {
         try {
-            localAuthService.deleteOwnAuth(otpConfirmRequest.getUserId(), otpConfirmRequest.getUseInttId(), otpConfirmRequest.getOtpCode());
+            accountAdminService.deleteOwnAuth(otpConfirmRequest.getUserId(), otpConfirmRequest.getUseInttId(), otpConfirmRequest.getOtpCode());
         } catch (AuthException e) {
             log.info("Delete auth refused for user {}: {}", otpConfirmRequest.getUserId(), e.getMessage());
             String message = e.getMessage() == null ? "Auth deletion failed" : e.getMessage().replace("\\", "\\\\").replace("\"", "\\\"");

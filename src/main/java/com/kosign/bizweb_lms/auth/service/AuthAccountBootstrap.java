@@ -24,7 +24,7 @@ public class AuthAccountBootstrap implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(AuthAccountBootstrap.class);
 
-    private final LocalAuthService localAuthService;
+    private final AccountAdminService accountAdminService;
     private final CompanyService companyService;
     private final com.kosign.bizweb_lms.employee.service.RoleService roleService;
     private final SetupService setupService;
@@ -40,7 +40,7 @@ public class AuthAccountBootstrap implements ApplicationRunner {
         if (roleSets > 0) {
             log.info("Created the built-in roles for {} companies.", roleSets);
         }
-        int created = localAuthService.provisionMissingAccounts();
+        int created = accountAdminService.provisionMissingAccounts();
         if (created > 0) {
             log.info("Created {} login accounts for existing employees (no password yet).", created);
         }

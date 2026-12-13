@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.platform.service;
 
+import com.kosign.bizweb_lms.auth.service.AuthCurrentUser;
+
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
 
 import com.kosign.bizweb_lms.common.exception.AuthException;
@@ -28,7 +30,7 @@ public class PlatformAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(PlatformAdminService.class);
 
-    private final LocalAuthService authService;
+    private final AuthCurrentUser authCurrentUser;
     private final AuthAccountRepository accountRepository;
     private final OrganizationRepository organizationRepository;
 
@@ -74,7 +76,7 @@ public class PlatformAdminService {
     }
 
     private AuthAccount requirePlatformAdmin() {
-        AuthAccount me = authService.currentAccount()
+        AuthAccount me = authCurrentUser.currentAccount()
                 .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first."));
         if (!me.isPlatformAdmin()) {
             throw new AuthException(HttpStatus.FORBIDDEN, "Only platform admins can do this.");

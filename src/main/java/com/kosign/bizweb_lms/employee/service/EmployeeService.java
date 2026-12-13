@@ -1,5 +1,8 @@
 package com.kosign.bizweb_lms.employee.service;
 
+import com.kosign.bizweb_lms.auth.service.SignupService;
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
+
 import com.kosign.bizweb_lms.employee.model.CompanyRole;
 import com.kosign.bizweb_lms.employee.model.User;
 import com.kosign.bizweb_lms.employee.repository.UserRepository;
@@ -51,7 +54,8 @@ public class EmployeeService {
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final HourSetRepository hourSetRepository;
     private final CompanySettings companySettings;
-    private final LocalAuthService authService;
+    private final SignupService signupService;
+    private final AccountAdminService accountAdminService;
     private final UserService userService;
     private final RoleService roleService;
 
@@ -60,7 +64,7 @@ public class EmployeeService {
     public List<Map<String, Object>> list(String query, String status, Long departmentId) {
         User hr = requireHr();
         String orgId = hr.getOrganization().getId();
-        Map<String, String> logins = authService.loginStatuses(orgId);
+        Map<String, String> logins = accountAdminService.loginStatuses(orgId);
         var roleOfUser = roleService.resolver(orgId); // one roles query for the whole list
         String q = query == null ? "" : query.trim().toLowerCase();
         return userRepository.findByOrganization_IdOrderByIdDesc(orgId).stream()
@@ -79,7 +83,7 @@ public class EmployeeService {
     @Transactional
     public Map<String, Object> detail(Long id) {
         User user = findInMyCompany(id);
-        return view(user, authService.loginStatuses(user.getOrganization().getId()));
+        return view(user, accountAdminService.loginStatuses(user.getOrganization().getId()));
     }
 
     /** HR adds an employee directly (no sign-up request). A login is created and its temporary password emailed. */
@@ -92,7 +96,7 @@ public class EmployeeService {
         if (!USER_ID_PATTERN.matcher(userId).matches()) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "Login ID must be 3-100 characters: letters, numbers, . _ - @");
         }
-        authService.assertLoginIdAvailable(userId, company.getId());
+        signupService.assertLoginIdAvailable(userId, company.getId());
         String fullName = required(text(body, "fullName"), "Full name");
         String email = email(text(body, "email"), true);
 
@@ -117,7 +121,7 @@ public class EmployeeService {
         assignments.ifAvailable(as -> as.start(user));
 
         Map<String, Object> result = new LinkedHashMap<>(view(user, Map.of()));
-        result.put("login", authService.createLoginForEmployee(user));
+        result.put("login", accountAdminService.createLoginForEmployee(user));
         return result;
     }
 
@@ -135,8 +139,8 @@ public class EmployeeService {
         user.setUpdatedBy(hr);
         user.setUpdatedAt(LocalDate.now());
         userRepository.save(user);
-        authService.syncAccountProfile(user, null);
-        return view(user, authService.loginStatuses(user.getOrganization().getId()));
+        accountAdminService.syncAccountProfile(user, null);
+        return view(user, accountAdminService.loginStatuses(user.getOrganization().getId()));
     }
 
     /** Deactivated employees cannot sign in and are hidden from attendance and leave screens. */
@@ -158,8 +162,8 @@ public class EmployeeService {
         user.setUpdatedBy(hr);
         user.setUpdatedAt(LocalDate.now());
         userRepository.save(user);
-        authService.syncAccountProfile(user, null);
-        return view(user, authService.loginStatuses(user.getOrganization().getId()));
+        accountAdminService.syncAccountProfile(user, null);
+        return view(user, accountAdminService.loginStatuses(user.getOrganization().getId()));
     }
 
     /** Creates a login (with a temporary password) for an employee that has none. */
@@ -170,7 +174,7 @@ public class EmployeeService {
         if (!"Y".equalsIgnoreCase(nvl(user.getActiveStatus(), "Y"))) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "Reactivate the employee first.");
         }
-        return authService.createLoginForEmployee(user);
+        return accountAdminService.createLoginForEmployee(user);
     }
 
     // ---------------------------------------------------------------- helpers

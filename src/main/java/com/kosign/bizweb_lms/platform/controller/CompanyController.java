@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.platform.controller;
 
+import com.kosign.bizweb_lms.auth.service.SignupService;
+
 import com.kosign.bizweb_lms.common.response.ApiResponse;
 import com.kosign.bizweb_lms.platform.service.CompanyService;
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
@@ -24,7 +26,7 @@ import java.util.Map;
 public class CompanyController {
 
     private final CompanyService companyService;
-    private final LocalAuthService authService;
+    private final SignupService signupService;
 
     // ------------------------------------------------------------ public sign-up
 
@@ -43,7 +45,7 @@ public class CompanyController {
     @GetMapping("/v1/company/code/{code}")
     @Operation(summary = "Employee sign-up: company name and departments for a company code")
     public ResponseEntity<ApiResponse<Map<String, Object>>> byCode(@PathVariable String code) {
-        return ok("OK", authService.companyByCode(code));
+        return ok("OK", signupService.companyByCode(code));
     }
 
     // ------------------------------------------------------------ own company

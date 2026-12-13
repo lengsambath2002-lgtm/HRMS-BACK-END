@@ -40,7 +40,7 @@ public class SetupService {
     private final AuthAccountRepository accountRepository;
     private final OrganizationRepository organizationRepository;
     private final CompanyService companyService;
-    private final LocalAuthService authService;
+    private final SignupService signupService;
     private final AppProperties appProperties;
     private final SecureRandom random = new SecureRandom();
 
@@ -87,7 +87,7 @@ public class SetupService {
         if (!USER_ID.matcher(userId).matches()) throw bad("ID must be 3-100 characters: letters, numbers, . _ - @");
         if (!EMAIL.matcher(email).matches()) throw bad("Enter a valid email address.");
         LocalAuthService.validatePasswordStrength(password);
-        authService.assertLoginIdAvailable(userId, "");
+        signupService.assertLoginIdAvailable(userId, "");
 
         Organization company = companyService.createCompanyWithAdmin(companyName, null, null,
                 userId, fullName, email, null, password, false);

@@ -1,6 +1,6 @@
 package com.kosign.bizweb_lms.platform.service;
 
-import com.kosign.bizweb_lms.auth.service.LocalAuthService;
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
 
 import com.kosign.bizweb_lms.common.exception.AuthException;
 import com.kosign.bizweb_lms.employee.model.KosignUserDTO;
@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 class SignupApprovalServiceTest {
 
     @Mock UserService userService;
-    @Mock LocalAuthService authService;
+    @Mock AccountAdminService authService;
     @InjectMocks SignupApprovalService service;
 
     private static KosignUserDTO employee(String id) {

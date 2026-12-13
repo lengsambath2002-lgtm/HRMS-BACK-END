@@ -1,7 +1,12 @@
 package com.kosign.bizweb_lms.platform.service;
 
+import com.kosign.bizweb_lms.auth.service.AuthCodes;
+import com.kosign.bizweb_lms.auth.service.SignupService;
+import com.kosign.bizweb_lms.auth.service.AuthCurrentUser;
+
 import com.kosign.bizweb_lms.auth.repository.AuthAccountRepository;
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
+import com.kosign.bizweb_lms.auth.service.AuthText;
 import com.kosign.bizweb_lms.employee.model.User;
 import com.kosign.bizweb_lms.employee.repository.CompanyRoleRepository;
 import com.kosign.bizweb_lms.employee.repository.UserRepository;
@@ -37,9 +42,9 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Pattern;
 
-import static com.kosign.bizweb_lms.auth.service.LocalAuthService.isBlank;
-import static com.kosign.bizweb_lms.auth.service.LocalAuthService.nvl;
-import static com.kosign.bizweb_lms.auth.service.LocalAuthService.trim;
+import static com.kosign.bizweb_lms.auth.service.AuthText.isBlank;
+import static com.kosign.bizweb_lms.auth.service.AuthText.nvl;
+import static com.kosign.bizweb_lms.auth.service.AuthText.trim;
 
 /**
  * Company self-registration and platform approval.
@@ -60,7 +65,11 @@ public class CompanyService {
     private static final Pattern USER_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._@-]{3,100}$");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
-    private final LocalAuthService authService;
+    private final AuthCodes authCodes;
+
+    private final SignupService signupService;
+
+    private final AuthCurrentUser authCurrentUser;
     private final OrganizationRepository organizationRepository;
     private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
@@ -82,9 +91,9 @@ public class CompanyService {
     @Transactional(noRollbackFor = AuthException.class)
     public Map<String, Object> sendSignupCode(String email, String name) {
         String e = normalizeEmail(email);
-        authService.issueCode(e, SIGNUP_SCOPE, PURPOSE_COMPANY_SIGNUP, e, nvl(trim(name), e));
+        authCodes.issueCode(e, SIGNUP_SCOPE, PURPOSE_COMPANY_SIGNUP, e, nvl(trim(name), e));
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("eml", LocalAuthService.maskEmail(e));
+        m.put("eml", AuthText.maskEmail(e));
         return m;
     }
 
@@ -108,9 +117,9 @@ public class CompanyService {
             throw new AuthException(HttpStatus.BAD_REQUEST, "Company name is too long.");
         }
         LocalAuthService.validatePasswordStrength(password);
-        authService.assertLoginIdAvailable(adminId, "");
+        signupService.assertLoginIdAvailable(adminId, "");
         // Check the code last so a typo elsewhere does not burn it.
-        authService.verifyCode(adminEmail, SIGNUP_SCOPE, code);
+        authCodes.verifyCode(adminEmail, SIGNUP_SCOPE, code);
 
         Organization company = createCompanyWithAdmin(companyName, companyPhone, companyAddress,
                 adminId, adminName, adminEmail, adminPhone, password, false);
@@ -279,7 +288,7 @@ public class CompanyService {
     public Map<String, Object> suspendCompany(String orgId, String reason) {
         requirePlatformAdmin();
         Organization company = findCompany(orgId);
-        if (company.getId().equals(authService.hrOrgId())) {
+        if (company.getId().equals(authCurrentUser.hrOrgId())) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "You cannot suspend your own company.");
         }
         if (!company.isActive()) {
@@ -344,7 +353,7 @@ public class CompanyService {
     /** The signed-in user's company, including the code HR shares with employees. */
     @Transactional(readOnly = true)
     public Map<String, Object> myCompany() {
-        String orgId = authService.hrOrgId();
+        String orgId = authCurrentUser.hrOrgId();
         Organization company = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Company not found."));
         Map<String, Object> m = new LinkedHashMap<>();
@@ -380,10 +389,10 @@ public class CompanyService {
     // ---------------------------------------------------------------- helpers
 
     private void requirePlatformAdmin() {
-        if (authService.currentPrincipal().isEmpty()) {
+        if (authCurrentUser.currentPrincipal().isEmpty()) {
             throw new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first.");
         }
-        if (!authService.isPlatformAdmin()) {
+        if (!authCurrentUser.isPlatformAdmin()) {
             throw new AuthException(HttpStatus.FORBIDDEN, "Only platform admins can do this.");
         }
     }

@@ -1,5 +1,7 @@
 package com.kosign.bizweb_lms.platform.service;
 
+import com.kosign.bizweb_lms.auth.service.AccountAdminService;
+
 import com.kosign.bizweb_lms.auth.service.LocalAuthService;
 
 import com.kosign.bizweb_lms.common.exception.AuthException;
@@ -21,7 +23,7 @@ import java.util.Map;
 public class SignupApprovalService {
 
     private final UserService userService;
-    private final LocalAuthService authService;
+    private final AccountAdminService accountAdminService;
 
     /** Returns what {@link LocalAuthService#approve} returns: {userId, emailSent, temporaryPassword?}. */
     @Transactional(rollbackFor = Exception.class)
@@ -30,8 +32,8 @@ public class SignupApprovalService {
             throw new AuthException(HttpStatus.BAD_REQUEST, "Choose the sign-up request to approve.");
         }
         // Check the request first, so no employee is created for a request that doesn't exist.
-        authService.requirePendingRequest(employee.getUserId());
+        accountAdminService.requirePendingRequest(employee.getUserId());
         userService.insertUserApproved(employee);
-        return authService.approve(employee.getUserId());
+        return accountAdminService.approve(employee.getUserId());
     }
 }
