@@ -55,6 +55,7 @@ public class MeOverviewService {
     private final AttendanceReportService attendanceReportService;
     private final AnnouncementService announcementService;
     private final com.lsb.hrms.board.service.BoardService boardService;
+    private final com.lsb.hrms.request.service.FormRequestService formRequestService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /** Date ranges for the leave and overtime badge counts; null fields take the sidebar's defaults. */
@@ -96,6 +97,8 @@ public class MeOverviewService {
                 ? leaveQueryService.pendingApprovalCount(leaveStart, leaveEnd) : null));
         m.put("pendingOvertime", part("pendingOvertime", () -> apiAccess.allows("/team/overtime-requests", "GET")
                 ? overtimeQueryService.pendingApprovalCount(otStart, otEnd) : null));
+        // request forms waiting for my decision (HR also: those nobody else approves)
+        m.put("pendingForms", part("pendingForms", formRequestService::waitingForMe));
         Map<String, Long> board = part("boardUnread", () -> boardService.myCounts());
         m.put("boardUnread", board == null ? null : board.get("unread"));
         m.put("boardToConfirm", board == null ? null : board.get("toConfirm"));

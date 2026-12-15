@@ -43,6 +43,9 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MeOverviewServiceTest {
 
+    @Mock
+    com.lsb.hrms.request.service.FormRequestService formRequestService;
+
     @Mock ApiAccess apiAccess;
     @Mock UserService userService;
     @Mock AccountAdminService accountAdminService;
@@ -77,8 +80,10 @@ class MeOverviewServiceTest {
         Map<String, Long> m = service.badgeCounts(BadgeRanges.defaults());
 
         assertThat(m).containsOnlyKeys("pendingSignups", "lockedAccounts", "pendingProfileChanges", "pendingLeave", "pendingOvertime",
-                "boardUnread", "boardToConfirm");
-        assertThat(m.values()).allMatch(v -> v == null);
+                "pendingForms", "boardUnread", "boardToConfirm");
+        // request forms are counted for everyone (anyone can be an approver of one); the rest is null
+        assertThat(m.get("pendingForms")).isZero();
+        assertThat(m.entrySet()).filteredOn(e -> !e.getKey().equals("pendingForms")).allMatch(e -> e.getValue() == null);
         verifyNoInteractions(accountAdminService, profileService, leaveQueryService, overtimeQueryService);
     }
 
