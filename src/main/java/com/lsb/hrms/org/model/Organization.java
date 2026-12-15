@@ -92,6 +92,30 @@ public class Organization {
     @Column(name = "default_hour_set_id")
     private Long defaultHourSetId;
 
+    /** Tax ID (TIN). Unique across companies; set by HR in Settings > Company. */
+    @JsonIgnore
+    @Column(name = "tax_id", length = 40, unique = true)
+    private String taxId;
+
+    /** HR contact shown to employees ("Contact HR"). Empty fields show N/A. */
+    @JsonIgnore
+    @Column(name = "hr_contact_name", length = 150)
+    private String hrContactName;
+    @JsonIgnore
+    @Column(name = "hr_contact_title", length = 150)
+    private String hrContactTitle;
+    @JsonIgnore
+    @Column(name = "hr_contact_phone", length = 40)
+    private String hrContactPhone;
+    @JsonIgnore
+    @Column(name = "hr_contact_email", length = 150)
+    private String hrContactEmail;
+
+    /** Company seal (data URL), stamped on certificates and printed HR documents. */
+    @JsonIgnore
+    @Column(name = "seal", columnDefinition = "text")
+    private String seal;
+
     /** Plan name (TRIAL, STARTER, STANDARD, ENTERPRISE). Null: an older company with no plan and no limit. */
     @Column(name = "plan", length = 20)
     private String plan;

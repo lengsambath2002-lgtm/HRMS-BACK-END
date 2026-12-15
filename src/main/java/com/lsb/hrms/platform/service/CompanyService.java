@@ -653,6 +653,7 @@ public class CompanyService {
         m.put("createdAt", o.getCreatedAt());
         m.put("approvedAt", o.getApprovedAt());
         m.put("employeeCount", userRepository.countByOrganization_Id(o.getId()));
+        m.put("taxId", o.getTaxId());
         m.put("plan", o.getPlan());
         m.put("employeeLimit", o.getEmployeeLimit());
         m.put("trialEndsAt", o.getTrialEndsAt());

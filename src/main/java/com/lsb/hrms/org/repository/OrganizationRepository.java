@@ -36,6 +36,9 @@ public interface OrganizationRepository extends JpaRepository<Organization, Stri
                                                              @org.springframework.data.repository.query.Param("q") String q,
                                                              org.springframework.data.domain.Pageable pageable);
 
+    /** Another company already using this tax ID (case-insensitive). */
+    boolean existsByTaxIdIgnoreCaseAndIdNot(String taxId, String id);
+
     long countByCreatedAtGreaterThanEqual(java.time.LocalDateTime since);
 
     java.util.List<Organization> findByCreatedAtGreaterThanEqual(java.time.LocalDateTime since);

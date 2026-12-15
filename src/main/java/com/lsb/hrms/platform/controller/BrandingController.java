@@ -33,6 +33,25 @@ public class BrandingController {
     private final RoleService roleService;
     private final com.lsb.hrms.common.tenant.CompanySettings companySettings;
     private final com.lsb.hrms.platform.service.BrandingService brandingService;
+    private final com.lsb.hrms.platform.service.CompanyInfoService companyInfoService;
+
+    @GetMapping("/v1/company/info")
+    @Operation(summary = "My company's information, HR contact, seal and plan (needs settings.manage)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> info() {
+        return ok("OK", companyInfoService.get());
+    }
+
+    @PutMapping("/v1/company/info")
+    @Operation(summary = "Update name, taxId, phone, email, address, hrContactName/Title/Phone/Email, seal (data URL or empty); needs settings.manage")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateInfo(@RequestBody Map<String, Object> body) {
+        return ok("Company information saved.", companyInfoService.update(body));
+    }
+
+    @GetMapping("/v1/company/hr-contact")
+    @Operation(summary = "The HR contact of my company (any signed-in employee)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> hrContact() {
+        return ok("OK", companyInfoService.hrContact());
+    }
 
     @GetMapping("/v1/company/branding")
     @Operation(summary = "Name, code, logo and colour of my company (any signed-in employee)")
