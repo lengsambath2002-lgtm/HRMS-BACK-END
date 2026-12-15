@@ -61,9 +61,14 @@ public class CompanyController {
     // ------------------------------------------------- platform: organizations
 
     @GetMapping("/platform/companies")
-    @Operation(summary = "List companies (optional status: PENDING, ACTIVE, SUSPENDED, REJECTED)")
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> list(@RequestParam(required = false) String status) {
-        return ok("OK", companyService.listCompanies(status));
+    @Operation(summary = "List companies (optional status: PENDING, ACTIVE, SUSPENDED, REJECTED). "
+            + "With page (from 0): one page {content, pagination}, optional q (name, code or email) and size (max 100).")
+    public ResponseEntity<? extends ApiResponse<?>> list(@RequestParam(required = false) String status,
+                                                        @RequestParam(required = false) String q,
+                                                        @RequestParam(required = false) Integer page,
+                                                        @RequestParam(defaultValue = "20") int size) {
+        if (page == null) return ok("OK", companyService.listCompanies(status));
+        return ok("OK", companyService.searchCompanies(status, q, page, size));
     }
 
     @GetMapping("/platform/companies/stats")

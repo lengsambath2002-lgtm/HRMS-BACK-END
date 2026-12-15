@@ -59,6 +59,7 @@ public class SecurityConfiguration {
                                 "/v1/auth/credentials",
                                 "/v1/auth/send-otp",
                                 "/v1/auth/verify",
+                                "/v1/auth/totp/verify",
                                 "/v1/auth/google",
                                 "/v1/auth/forgot-password",
                                 "/v1/auth/otp-confirm",

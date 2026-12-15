@@ -104,7 +104,8 @@ public class JwtTokenFilter extends OncePerRequestFilter {
                 String refused = AdminAccessPolicy.deny(uri, method, role, () -> roleService.permissionsOf(who, org));
                 if (refused != null) {
                     log.info("Refused {} {} for {}: {}", method, uri, username, refused);
-                    wrappedResponse.sendError(HttpServletResponse.SC_FORBIDDEN, refused);
+                    // written straight to the real response: the caching wrapper is not copied out on this path
+                    SecurityErrors.write(response, HttpServletResponse.SC_FORBIDDEN, refused);
                     return;
                 }
 
@@ -123,7 +124,7 @@ public class JwtTokenFilter extends OncePerRequestFilter {
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null
                 && jwtTokenUtil.validateToken(jwtToken)) {
             // Local lookup: the account must exist, be approved and enabled.
-            localAuthService.loadPrincipal(username, useInttId).ifPresent(userDetails -> {
+            localAuthService.loadPrincipal(username, useInttId, jwtTokenUtil.getIssuedAtDateFromToken(jwtToken)).ifPresent(userDetails -> {
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                         userDetails, null, userDetails.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(wrappedRequest));

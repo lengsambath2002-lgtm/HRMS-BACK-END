@@ -52,6 +52,7 @@ class PlatformAdminSecondStepTest {
     @Mock GoogleIdTokenService googleIdTokenService;
     @Mock AuthCodes authCodes;
     @Mock AuthCurrentUser authCurrentUser;
+    @Mock TotpService totpService;
 
     @InjectMocks LocalAuthService authService;
 
@@ -64,6 +65,7 @@ class PlatformAdminSecondStepTest {
         when(roleService.getObject()).thenReturn(roleServiceBean);
         when(organizationRepository.findById(anyString())).thenReturn(Optional.empty());
         when(jwtTokenUtils.generateToken(anyString(), anyString())).thenReturn("hrms-jwt");
+        when(jwtTokenUtils.generateToken(anyString(), anyString(), anyLong())).thenReturn("hrms-jwt");
         when(authCurrentUser.currentPrincipal()).thenReturn(Optional.empty());
         when(passwordEncoder.matches("right", "hash")).thenReturn(true);
 
@@ -87,6 +89,7 @@ class PlatformAdminSecondStepTest {
         assertThat(admin.getSecondStepUntil()).isAfter(LocalDateTime.now());
         verify(authCodes).issueCode(eq("boss"), eq("ORG_P"), eq(LocalAuthService.PURPOSE_LOGIN), eq("boss@example.com"), anyString());
         verify(jwtTokenUtils, never()).generateToken(anyString(), anyString());
+        verify(jwtTokenUtils, never()).generateToken(anyString(), anyString(), anyLong());
     }
 
     @Test
@@ -123,13 +126,20 @@ class PlatformAdminSecondStepTest {
     }
 
     @Test
-    void googleCannotSignInAPlatformAdmin() {
+    void googleIsOnlyTheFirstStepForAPlatformAdmin() {
         when(googleIdTokenService.verify("tok"))
                 .thenReturn(new GoogleIdTokenService.GoogleIdentity("sub", "boss@example.com", "Boss", null));
 
-        assertThatThrownBy(() -> authService.loginWithGoogle("tok", null))
-                .satisfies(e -> assertThat(((AuthException) e).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        Map<String, Object> r = authService.loginWithGoogle("tok", null);
+
+        assertThat(r).containsEntry("secondStepRequired", true).doesNotContainKey("token");
+        verify(authCodes).issueCode(eq("boss"), eq("ORG_P"), eq(LocalAuthService.PURPOSE_LOGIN), eq("boss@example.com"), anyString());
         verify(jwtTokenUtils, never()).generateToken(anyString(), anyString());
+        verify(jwtTokenUtils, never()).generateToken(anyString(), anyString(), anyLong());
+
+        // the emailed code then finishes the sign-in, with the short platform admin session
+        assertThat(authService.loginWithOtp("boss", null, "123456")).containsEntry("token", "hrms-jwt");
+        verify(jwtTokenUtils).generateToken("boss", "ORG_P", 8 * 3600L);
     }
 
     @Test
@@ -138,5 +148,103 @@ class PlatformAdminSecondStepTest {
 
         assertThat(authService.loginWithPassword("boss", "right", null)).containsEntry("token", "hrms-jwt");
         verify(authCodes, never()).issueCode(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    // ------------------------------------------------------- shorter session
+
+    @Test
+    void aPlatformAdminTokenLastsEightHours() {
+        authService.loginWithPassword("boss", "right", null);
+
+        authService.loginWithOtp("boss", null, "123456");
+
+        verify(jwtTokenUtils).generateToken("boss", "ORG_P", 8 * 3600L);
+        verify(jwtTokenUtils, never()).generateToken(anyString(), anyString());
+    }
+
+    @Test
+    void aPlatformAdminTokenOlderThanEightHoursIsRefused() {
+        when(accountRepository.findByUserIdAndOrgId("boss", "ORG_P")).thenReturn(Optional.of(admin));
+
+        assertThat(authService.loadPrincipal("boss", "ORG_P", hoursAgo(1))).isPresent();
+        assertThat(authService.loadPrincipal("boss", "ORG_P", hoursAgo(9))).isEmpty();
+        assertThat(authService.loadPrincipal("boss", "ORG_P", null)).isEmpty();
+    }
+
+    @Test
+    void anOrdinaryUserKeepsTheLongSession() {
+        admin.setPlatformAdmin(false);
+        when(accountRepository.findByUserIdAndOrgId("boss", "ORG_P")).thenReturn(Optional.of(admin));
+
+        assertThat(authService.loadPrincipal("boss", "ORG_P", hoursAgo(72))).isPresent();
+        authService.loginWithPassword("boss", "right", null);
+        verify(jwtTokenUtils).generateToken("boss", "ORG_P");
+    }
+
+    private static java.util.Date hoursAgo(int h) {
+        return java.util.Date.from(java.time.Instant.now().minus(java.time.Duration.ofHours(h)));
+    }
+
+    // ------------------------------------------------------- authenticator app
+
+    private void withAuthenticator() {
+        admin.setTotpSecret("enc");
+        when(totpService.decrypt("enc")).thenReturn("SECRET");
+    }
+
+    @Test
+    void withTheAppThePasswordAsksForTheAppCodeAndSendsNoEmail() {
+        withAuthenticator();
+
+        Map<String, Object> r = authService.loginWithPassword("boss", "right", null);
+
+        assertThat(r).containsEntry("secondStepRequired", true).containsEntry("method", "APP")
+                .containsEntry("methods", List.of("APP", "EMAIL")).doesNotContainKey("token");
+        verify(authCodes, never()).issueCode(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void theAppCodeAfterThePasswordSignsIn() {
+        withAuthenticator();
+        when(totpService.verify("SECRET", "123456", -1L)).thenReturn(42L);
+        authService.loginWithPassword("boss", "right", null);
+
+        assertThat(authService.loginWithTotp("boss", null, "123456")).containsEntry("token", "hrms-jwt");
+        assertThat(admin.getTotpLastStep()).isEqualTo(42L);
+        assertThat(admin.getSecondStepUntil()).isNull();
+    }
+
+    @Test
+    void anAppCodeAloneDoesNotSignIn() {
+        withAuthenticator();
+
+        assertThatThrownBy(() -> authService.loginWithTotp("boss", null, "123456"))
+                .satisfies(e -> assertThat(((AuthException) e).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(totpService, never()).verify(anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    void wrongAppCodesLockTheAccount() {
+        withAuthenticator();
+        when(totpService.verify(anyString(), anyString(), anyLong())).thenReturn(-1L);
+        authService.loginWithPassword("boss", "right", null);
+
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> authService.loginWithTotp("boss", null, "000000"))
+                    .satisfies(e -> assertThat(((AuthException) e).getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        }
+        assertThatThrownBy(() -> authService.loginWithTotp("boss", null, "000000"))
+                .satisfies(e -> assertThat(((AuthException) e).getStatus()).isEqualTo(HttpStatus.LOCKED));
+        assertThat(admin.isLocked()).isTrue();
+    }
+
+    @Test
+    void theEmailedCodeStillWorksWhenThePhoneIsLost() {
+        withAuthenticator();
+        authService.loginWithPassword("boss", "right", null);
+
+        authService.sendOtp("boss", null, LocalAuthService.PURPOSE_LOGIN);
+        verify(authCodes).issueCode(eq("boss"), eq("ORG_P"), eq(LocalAuthService.PURPOSE_LOGIN), eq("boss@example.com"), anyString());
+        assertThat(authService.loginWithOtp("boss", null, "123456")).containsEntry("token", "hrms-jwt");
     }
 }

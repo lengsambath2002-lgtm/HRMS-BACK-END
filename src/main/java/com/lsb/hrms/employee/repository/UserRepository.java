@@ -22,6 +22,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByDepartment_Id(Long departmentId);
 
+    /** Active employees per unit of one company: rows of [department id, count]. */
+    @Query("select u.department.id, count(u) from User u where u.organization.id = :orgId and u.department is not null"
+            + " and (u.activeStatus is null or u.activeStatus <> 'N') group by u.department.id")
+    List<Object[]> countActiveByDepartment(@Param("orgId") String orgId);
+
+    /** Active employees of one company (not removed or turned off). */
+    @Query("select count(u) from User u where u.organization.id = :orgId and (u.activeStatus is null or u.activeStatus <> 'N')")
+    long countActiveByOrganization(@Param("orgId") String orgId);
+
     long countByOrganization_Id(String organizationId);
 
     java.util.List<User> findByOrganization_IdOrderByIdDesc(String organizationId);

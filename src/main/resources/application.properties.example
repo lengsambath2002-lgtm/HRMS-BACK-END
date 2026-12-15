@@ -29,6 +29,8 @@ API_URL2=CHANGE_ME
 # Authentication (accounts, OTP, sign-up requests) handled by HRMS itself
 app.auth.max-failed-attempts=5
 app.auth.otp-ttl-minutes=5
+# A platform (super) admin is signed out this many hours after signing in. Everyone else: 7 days.
+app.auth.platform-session-hours=8
 app.auth.otp-max-attempts=5
 app.auth.otp-resend-seconds=30
 app.auth.password-change-window-minutes=15

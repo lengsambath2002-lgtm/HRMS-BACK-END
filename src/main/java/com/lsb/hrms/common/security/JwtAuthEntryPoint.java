@@ -13,6 +13,8 @@ public class JwtAuthEntryPoint implements AuthenticationEntryPoint {
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException authException) throws IOException{
-        response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized");
+        String auth = request.getHeader("Authorization");
+        SecurityErrors.write(response, HttpServletResponse.SC_UNAUTHORIZED,
+                auth != null && auth.startsWith("Bearer ") ? "Session expired. Please sign in again." : "Sign in first.");
     }
 }

@@ -250,10 +250,65 @@ public class CompanyService {
         return toCompanyView(company);
     }
 
+    /**
+     * One page of companies, newest first, for the platform list. {@code status} is optional (ACTIVE, PENDING,
+     * SUSPENDED, REJECTED); {@code q} searches name, code and contact email.
+     */
+    @Transactional(readOnly = true)
+    public com.lsb.hrms.common.response.PagedResponse<Map<String, Object>> searchCompanies(String status, String q, int page, int size) {
+        requirePlatformAdmin();
+        String s = isBlank(status) ? null : status.trim().toUpperCase();
+        String like = isBlank(q) ? null : "%" + q.trim().toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        org.springframework.data.domain.Page<Organization> result = organizationRepository.search(s, like,
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100))));
+        return new com.lsb.hrms.common.response.PagedResponse<>(
+                result.getContent().stream().map(this::toCompanyView).toList(),
+                new com.lsb.hrms.common.response.Pagination(result));
+    }
+
+    /**
+     * Company detail for the platform admin: the list fields plus activity figures and the organization
+     * structure (units, unit heads, head count). No personal HR data (leave, salary, attendance).
+     */
     @Transactional(readOnly = true)
     public Map<String, Object> companyDetail(String orgId) {
         requirePlatformAdmin();
-        return toCompanyView(findCompany(orgId));
+        Organization o = findCompany(orgId);
+        Map<String, Object> m = toCompanyView(o);
+        m.put("activeEmployeeCount", userRepository.countActiveByOrganization(o.getId()));
+        m.put("activeUsers30d", accountRepository.countByOrgIdAndLastLoginAtGreaterThanEqual(o.getId(), LocalDateTime.now().minusDays(30)));
+        m.put("lastActivityAt", accountRepository.findFirstByOrgIdAndLastLoginAtNotNullOrderByLastLoginAtDesc(o.getId())
+                .map(AuthAccount::getLastLoginAt).orElse(null));
+        m.put("units", orgUnits(o.getId()));
+        return m;
+    }
+
+    /** The company's units as a flat list (parentId links them into a tree), with head name and head count. */
+    private List<Map<String, Object>> orgUnits(String orgId) {
+        List<com.lsb.hrms.org.model.Department> units = departmentRepository.findByOrganization_IdOrderBySortOrderAscNameAsc(orgId);
+        Map<Long, Long> headcount = new HashMap<>();
+        for (Object[] row : userRepository.countActiveByDepartment(orgId)) {
+            headcount.put((Long) row[0], (Long) row[1]);
+        }
+        List<Long> headIds = units.stream().map(com.lsb.hrms.org.model.Department::getHeadUserId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> headNames = new HashMap<>();
+        userRepository.findAllById(headIds).stream()
+                .filter(u -> u.getOrganization() != null && orgId.equals(u.getOrganization().getId()))
+                .forEach(u -> headNames.put(u.getId(), u.getFullName()));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (com.lsb.hrms.org.model.Department d : units) {
+            Map<String, Object> u = new LinkedHashMap<>();
+            u.put("id", d.getId());
+            u.put("parentId", d.getParent() != null ? d.getParent().getId() : null);
+            u.put("code", d.getDepartmentCode());
+            u.put("name", d.getName());
+            u.put("type", d.getUnitType() != null ? d.getUnitType().name() : null);
+            u.put("active", d.getActive() == null || d.getActive());
+            u.put("headName", d.getHeadUserId() == null ? null : headNames.get(d.getHeadUserId()));
+            u.put("headcount", headcount.getOrDefault(d.getId(), 0L));
+            out.add(u);
+        }
+        return out;
     }
 
     /** Platform admin edits a company's name, code or contact details. */
@@ -350,6 +405,25 @@ public class CompanyService {
         m.put("suspended", suspended);
         m.put("rejected", rejected);
         m.put("employees", userRepository.count());
+        // Platform overview: who signed in lately, and new sign-ups per week (last 12 weeks, oldest first)
+        LocalDateTime now = LocalDateTime.now();
+        m.put("activeUsers30d", accountRepository.countByLastLoginAtGreaterThanEqual(now.minusDays(30)));
+        java.time.LocalDate thisWeek = now.toLocalDate().with(java.time.DayOfWeek.MONDAY);
+        java.time.LocalDate first = thisWeek.minusWeeks(11);
+        long[] perWeek = new long[12];
+        for (Organization o : organizationRepository.findByCreatedAtGreaterThanEqual(first.atStartOfDay())) {
+            if (o.getCreatedAt() == null) continue;
+            int i = (int) java.time.temporal.ChronoUnit.WEEKS.between(first, o.getCreatedAt().toLocalDate().with(java.time.DayOfWeek.MONDAY));
+            if (i >= 0 && i < 12) perWeek[i]++;
+        }
+        List<Map<String, Object>> weeks = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            Map<String, Object> w = new LinkedHashMap<>();
+            w.put("weekStart", first.plusWeeks(i).toString());
+            w.put("count", perWeek[i]);
+            weeks.add(w);
+        }
+        m.put("signupsByWeek", weeks);
         return m;
     }
 

@@ -63,12 +63,17 @@ public class LocalAuthService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final JwtTokenUtils jwtTokenUtils;
     private final GoogleIdTokenService googleIdTokenService;
+    private final TotpService totpService;
 
     @Value("${app.auth.max-failed-attempts:5}")
     private int maxFailedAttempts;
 
     @Value("${app.auth.otp-ttl-minutes:5}")
     private int otpTtlMinutes;
+
+    /** A platform admin's session ends this many hours after sign-in (everyone else: 7 days). */
+    @Value("${app.auth.platform-session-hours:8}")
+    private int platformSessionHours = 8;
 
     @Value("${app.auth.password-change-window-minutes:15}")
     private int passwordChangeWindowMinutes;
@@ -81,8 +86,9 @@ public class LocalAuthService {
         if (AuthText.isBlank(loginId) || AuthText.isBlank(password)) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "ID and password are required.");
         }
-        AuthAccount account = resolve(loginId, orgId)
-                .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "Invalid ID or password."));
+        Optional<AuthAccount> found = resolve(loginId, orgId);
+        if (found.isEmpty()) throw unknownIdFailure(loginId, orgId);
+        AuthAccount account = found.get();
         assertCanSignIn(account);
 
         if (account.getPasswordHash() == null) {
@@ -94,13 +100,10 @@ public class LocalAuthService {
             if (account.getFailedCount() >= maxFailedAttempts) {
                 account.setLocked(true);
                 accountRepository.save(account);
-                throw new AuthException(HttpStatus.LOCKED,
-                        "Your account is locked after " + maxFailedAttempts + " failed attempts. Reset your password by email or ask HR to unlock it.");
+                throw lockedOut();
             }
             accountRepository.save(account);
-            int left = maxFailedAttempts - account.getFailedCount();
-            throw new AuthException(HttpStatus.UNAUTHORIZED,
-                    "Invalid ID or password. " + left + " attempt" + (left == 1 ? "" : "s") + " left.");
+            throw wrongPassword(maxFailedAttempts - account.getFailedCount());
         }
 
         User user = requireActiveEmployee(account);
@@ -129,6 +132,20 @@ public class LocalAuthService {
      * code, and only that code (within a few minutes) finishes the sign-in. No session is issued here.
      */
     private Map<String, Object> startSecondStep(AuthAccount account) {
+        if (account.hasAuthenticator()) {
+            // Authenticator app first; the emailed code stays available (POST /auth/send-otp) if the phone is lost.
+            account.setSecondStepUntil(LocalDateTime.now().plusMinutes(otpTtlMinutes));
+            accountRepository.save(account);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("secondStepRequired", true);
+            payload.put("method", "APP");
+            payload.put("methods", AuthText.isBlank(account.getEmail()) ? List.of("APP") : List.of("APP", "EMAIL"));
+            payload.put("userId", account.getUserId());
+            payload.put("use_intt_id", account.getOrgId());
+            if (!AuthText.isBlank(account.getEmail())) payload.put("eml", AuthText.maskEmail(account.getEmail()));
+            payload.put("expiresInSeconds", otpTtlMinutes * 60);
+            return payload;
+        }
         if (AuthText.isBlank(account.getEmail())) {
             throw new AuthException(HttpStatus.FORBIDDEN,
                     "Platform admins need an email address for the sign-in code. Ask another platform admin to add one.");
@@ -139,6 +156,8 @@ public class LocalAuthService {
                 AuthText.nvl(account.getFullName(), account.getUserId()));
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("secondStepRequired", true);
+        payload.put("method", "EMAIL");
+        payload.put("methods", List.of("EMAIL"));
         payload.put("userId", account.getUserId());
         payload.put("use_intt_id", account.getOrgId());
         // the password was right, so showing where the code went tells a stranger nothing new
@@ -195,11 +214,13 @@ public class LocalAuthService {
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND,
                         "No HRMS account uses " + google.email() + ". Sign in with your ID, or ask HR to register this email."));
         assertCanSignIn(account);
-        if (account.isPlatformAdmin()) {
-            throw new AuthException(HttpStatus.FORBIDDEN, "Platform admins sign in with their ID and password, then the emailed code.");
-        }
         assertGoogleDomainAllowed(account.getOrgId(), google.email());
         User user = requireActiveEmployee(account);
+        // Platform admins: Google is the first step, like the password; the emailed code finishes it.
+        if (account.isPlatformAdmin()) {
+            log.info("Google sign-in, code sent: {} ({})", account.getUserId(), account.getOrgId());
+            return startSecondStep(account);
+        }
 
         account.setFailedCount(0);
         account.setLastLoginAt(LocalDateTime.now());
@@ -296,6 +317,39 @@ public class LocalAuthService {
         }
         consumeOtp(account, code);
         User user = requireActiveEmployee(account);
+        account.setSecondStepUntil(null);
+        account.setLastLoginAt(LocalDateTime.now());
+        accountRepository.save(account);
+        return buildSession(account, user);
+    }
+
+    /**
+     * Second sign-in step with an authenticator app code, after the password or Google. Wrong codes count
+     * toward the same lock as wrong passwords.
+     */
+    @Transactional(noRollbackFor = AuthException.class)
+    public Map<String, Object> loginWithTotp(String loginId, String orgId, String code) {
+        AuthAccount account = resolve(loginId, orgId).orElseThrow(this::wrongCode);
+        assertCanSignIn(account);
+        if (!account.hasAuthenticator() || !inSecondStep(account)) {
+            throw new AuthException(HttpStatus.FORBIDDEN, "Sign in with your ID and password (or Google) first, then the code.");
+        }
+        String secret = totpService.decrypt(account.getTotpSecret());
+        long step = totpService.verify(secret, code, account.getTotpLastStep() == null ? -1 : account.getTotpLastStep());
+        if (step < 0) {
+            account.setFailedCount(account.getFailedCount() + 1);
+            if (account.getFailedCount() >= maxFailedAttempts) {
+                account.setLocked(true);
+                account.setSecondStepUntil(null);
+                accountRepository.save(account);
+                throw lockedOut();
+            }
+            accountRepository.save(account);
+            throw new AuthException(HttpStatus.UNAUTHORIZED, "The code is not correct. Check the time on your phone and try the newest code.");
+        }
+        User user = requireActiveEmployee(account);
+        account.setTotpLastStep(step);
+        account.setFailedCount(0);
         account.setSecondStepUntil(null);
         account.setLastLoginAt(LocalDateTime.now());
         accountRepository.save(account);
@@ -406,10 +460,12 @@ public class LocalAuthService {
 
     /**
      * Principal for the JWT filter. Returns empty when the account is missing, disabled or not approved,
-     * which makes the request unauthenticated.
+     * which makes the request unauthenticated. A platform admin's token issued more than
+     * {@code app.auth.platform-session-hours} ago is refused too. Checked here, not only through the token's
+     * expiry, so a 7-day token from before the person became a platform admin stops working as well.
      */
     @Transactional(readOnly = true)
-    public Optional<Auth> loadPrincipal(String userId, String orgId) {
+    public Optional<Auth> loadPrincipal(String userId, String orgId, java.util.Date tokenIssuedAt) {
         if (AuthText.isBlank(userId)) return Optional.empty();
         String o = AuthText.org(orgId);
         if (o == null) return Optional.empty(); // every session belongs to a company
@@ -419,6 +475,7 @@ public class LocalAuthService {
         if (account.isPresent()) {
             AuthAccount a = account.get();
             if (!a.isEnabled() || !AuthAccount.STATUS_APPROVED.equals(a.getRequestStatus())) return Optional.empty();
+            if (a.isPlatformAdmin() && platformSessionTooOld(tokenIssuedAt)) return Optional.empty();
         } else if (user.isEmpty()) {
             return Optional.empty();
         }
@@ -451,8 +508,15 @@ public class LocalAuthService {
 
     private Map<String, Object> buildSession(AuthAccount account, User user) {
         Map<String, Object> session = sessionFields(account, user);
-        session.put("token", jwtTokenUtils.generateToken(account.getUserId(), account.getOrgId()));
+        session.put("token", account.isPlatformAdmin()
+                ? jwtTokenUtils.generateToken(account.getUserId(), account.getOrgId(), platformSessionHours * 3600L)
+                : jwtTokenUtils.generateToken(account.getUserId(), account.getOrgId()));
         return session;
+    }
+
+    /** A token without an issue time counts as too old. */
+    private boolean platformSessionTooOld(java.util.Date issuedAt) {
+        return issuedAt == null || issuedAt.toInstant().isBefore(java.time.Instant.now().minus(java.time.Duration.ofHours(platformSessionHours)));
     }
 
     /** Session payload; field names are the ones the frontend reads. */
@@ -477,6 +541,7 @@ public class LocalAuthService {
         }
         s.put("mustChangePassword", false);
         s.put("platformAdmin", account.isPlatformAdmin());
+        s.put("authenticatorEnabled", account.hasAuthenticator());
         if (user != null) {
             var role = roleService.getObject().roleOf(user);
             if (role != null) {
@@ -582,12 +647,44 @@ public class LocalAuthService {
         });
     }
 
+    private AuthException wrongPassword(int left) {
+        return new AuthException(HttpStatus.UNAUTHORIZED,
+                "Invalid ID or password. " + left + " attempt" + (left == 1 ? "" : "s") + " left.");
+    }
+
+    private AuthException lockedOut() {
+        return new AuthException(HttpStatus.LOCKED,
+                "Your account is locked after " + maxFailedAttempts + " failed attempts. Reset your password by email or ask HR to unlock it.");
+    }
+
+    /*
+     * Failed sign-ins with an ID that has no account, counted in memory so the reply is the same as for a real
+     * account ("N attempts left", then "locked"). Otherwise the reply would tell real IDs apart. Kept for
+     * UNKNOWN_ID_MEMORY; the map is capped so a flood of random IDs cannot fill memory.
+     */
+    private static final java.time.Duration UNKNOWN_ID_MEMORY = java.time.Duration.ofHours(24);
+    private static final int UNKNOWN_ID_CAP = 10_000;
+    private final Map<String, UnknownIdFailures> unknownIdFailures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record UnknownIdFailures(int count, java.time.Instant since) {}
+
+    private AuthException unknownIdFailure(String loginId, String orgId) {
+        java.time.Instant now = java.time.Instant.now();
+        if (unknownIdFailures.size() >= UNKNOWN_ID_CAP) {
+            unknownIdFailures.values().removeIf(f -> f.since().plus(UNKNOWN_ID_MEMORY).isBefore(now));
+            if (unknownIdFailures.size() >= UNKNOWN_ID_CAP) unknownIdFailures.clear();
+        }
+        String key = loginId.trim().toLowerCase(java.util.Locale.ROOT) + "|" + (orgId == null ? "" : orgId.trim());
+        UnknownIdFailures f = unknownIdFailures.compute(key, (k, old) ->
+                old == null || old.since().plus(UNKNOWN_ID_MEMORY).isBefore(now)
+                        ? new UnknownIdFailures(1, now)
+                        : new UnknownIdFailures(old.count() + 1, old.since()));
+        return f.count() >= maxFailedAttempts ? lockedOut() : wrongPassword(maxFailedAttempts - f.count());
+    }
+
     private void assertCanSignIn(AuthAccount account) {
         assertApprovedAndEnabled(account);
-        if (account.isLocked()) {
-            throw new AuthException(HttpStatus.LOCKED,
-                    "Your account is locked after " + maxFailedAttempts + " failed attempts. Reset your password by email or ask HR to unlock it.");
-        }
+        if (account.isLocked()) throw lockedOut();
     }
 
     private User requireActiveEmployee(AuthAccount account) {

@@ -37,6 +37,7 @@ public class LocalAuthController {
     private final AccountAdminService accountAdminService;
     private final SignupApprovalService signupApprovalService;
     private final com.lsb.hrms.employee.service.ProfileService profileService;
+    private final com.lsb.hrms.auth.service.AuthenticatorService authenticatorService;
 
     // ---------------------------------------------------------------- public
 
@@ -59,6 +60,37 @@ public class LocalAuthController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> verify(@RequestBody Map<String, String> body) {
         String code = body.get("otpCode") != null ? body.get("otpCode") : body.get("optCode");
         return ok("Signed in successfully.", authService.loginWithOtp(body.get("userId"), body.get("useInttId"), code));
+    }
+
+    @PostMapping("/auth/totp/verify")
+    @Operation(summary = "Finish signing in with an authenticator app code (after the password or Google)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> totpVerify(@RequestBody Map<String, String> body) {
+        return ok("Signed in successfully.", authService.loginWithTotp(body.get("userId"), body.get("useInttId"), body.get("code")));
+    }
+
+    // Signed in: the platform admin's own authenticator app
+    @GetMapping("/auth/totp")
+    @Operation(summary = "Whether my authenticator app is on")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> totpStatus() {
+        return ok("OK", authenticatorService.status());
+    }
+
+    @PostMapping("/auth/totp/setup")
+    @Operation(summary = "Start setting up an authenticator app: returns the secret and the otpauth link for a QR code")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> totpSetup() {
+        return ok("Scan the QR code with your authenticator app.", authenticatorService.setup());
+    }
+
+    @PostMapping("/auth/totp/enable")
+    @Operation(summary = "Turn the authenticator app on with a first code from it")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> totpEnable(@RequestBody Map<String, String> body) {
+        return ok("Authenticator app turned on.", authenticatorService.enable(body.get("code")));
+    }
+
+    @PostMapping("/auth/totp/disable")
+    @Operation(summary = "Turn the authenticator app off with a current code from it")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> totpDisable(@RequestBody Map<String, String> body) {
+        return ok("Authenticator app turned off.", authenticatorService.disable(body.get("code")));
     }
 
     @PostMapping("/auth/google")

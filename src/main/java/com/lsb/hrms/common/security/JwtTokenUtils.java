@@ -29,6 +29,11 @@ public class JwtTokenUtils implements Serializable {
     private String secret;
 
     public String generateToken(String userId, String useInttId) {
+        return generateToken(userId, useInttId, JWT_TOKEN_VALIDITY);
+    }
+
+    /** Token that expires after {@code validitySeconds} (platform admins get a shorter one). */
+    public String generateToken(String userId, String useInttId, long validitySeconds) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("username", userId);
         claims.put("useInttId", useInttId);
@@ -37,7 +42,7 @@ public class JwtTokenUtils implements Serializable {
                 .setClaims(claims)
                 .setSubject(userId)
                 .setIssuedAt(new Date(now))
-                .setExpiration(new Date(now + JWT_TOKEN_VALIDITY * 1000))
+                .setExpiration(new Date(now + validitySeconds * 1000))
                 .signWith(SignatureAlgorithm.HS512, secret)
                 .compact();
     }
@@ -48,6 +53,10 @@ public class JwtTokenUtils implements Serializable {
 
     public String getUseInttIdFromToken(String token) {
         return getAllClaimsFromToken(token).get("useInttId", String.class);
+    }
+
+    public Date getIssuedAtDateFromToken(String token) {
+        return getClaimFromToken(token, Claims::getIssuedAt);
     }
 
     public Date getExpirationDateFromToken(String token) {

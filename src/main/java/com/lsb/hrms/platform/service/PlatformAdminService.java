@@ -57,6 +57,7 @@ public class PlatformAdminService {
             throw new AuthException(HttpStatus.BAD_REQUEST, "The account's company is not active.");
         }
         if (!account.isPlatformAdmin()) {
+            requireNamedPerson(account);
             account.setPlatformAdmin(true);
             accountRepository.save(account);
             log.info("Platform admin granted to {} ({}) by {}", account.getUserId(), account.getOrgId(), me.getUserId());
@@ -88,6 +89,27 @@ public class PlatformAdminService {
         accountRepository.save(account);
         log.info("Platform admin removed from {} ({}) by {}", account.getUserId(), account.getOrgId(), me.getUserId());
         activity.record(account.getOrgId(), PlatformActivity.ADMIN_REVOKE, account.getUserId(), null, null);
+    }
+
+    /**
+     * One platform admin account per person: it needs a name and its own email (the sign-in code goes there),
+     * and no other platform admin may use that email, so a shared account cannot be added twice.
+     */
+    private void requireNamedPerson(AuthAccount account) {
+        if (account.getFullName() == null || account.getFullName().isBlank()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "This account has no name. Platform admins must be named people.");
+        }
+        String email = account.getEmail();
+        if (email == null || email.isBlank()) {
+            throw new AuthException(HttpStatus.BAD_REQUEST,
+                    "This account has no email address. Platform admins need their own email for the sign-in code.");
+        }
+        boolean shared = accountRepository.findByPlatformAdminTrue().stream()
+                .anyMatch(a -> email.trim().equalsIgnoreCase(a.getEmail() == null ? "" : a.getEmail().trim()));
+        if (shared) {
+            throw new AuthException(HttpStatus.BAD_REQUEST,
+                    "Another platform admin already uses this email. Each platform admin needs their own email.");
+        }
     }
 
     private AuthAccount requirePlatformAdmin() {

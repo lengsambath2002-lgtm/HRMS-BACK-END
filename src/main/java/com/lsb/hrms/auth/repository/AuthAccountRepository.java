@@ -31,4 +31,12 @@ public interface AuthAccountRepository extends JpaRepository<AuthAccount, Long> 
     long countByOrgIdAndLockedTrue(String orgId);
 
     long countByOrgIdAndRequestStatus(String orgId, String requestStatus);
+
+    /** People who signed in since the given time (platform overview). */
+    long countByLastLoginAtGreaterThanEqual(java.time.LocalDateTime since);
+
+    long countByOrgIdAndLastLoginAtGreaterThanEqual(String orgId, java.time.LocalDateTime since);
+
+    /** The company's most recent sign-in, as "last activity". */
+    Optional<AuthAccount> findFirstByOrgIdAndLastLoginAtNotNullOrderByLastLoginAtDesc(String orgId);
 }

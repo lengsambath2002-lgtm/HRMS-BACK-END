@@ -59,7 +59,7 @@ class AccountBatchEndpointsTest {
                 organizationRepository, passwordEncoder, emailService, authCurrentUser, localAuthService,
                 mock(com.lsb.hrms.platform.service.PlatformActivityService.class));
         SignupApprovalService approvals = new SignupApprovalService(userService, accounts);
-        LocalAuthController controller = new LocalAuthController(localAuthService, signupService, accounts, approvals, profileService);
+        LocalAuthController controller = new LocalAuthController(localAuthService, signupService, accounts, approvals, profileService, null);
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
         when(authCurrentUser.hrOrgId()).thenReturn("ORG_A");
     }

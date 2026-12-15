@@ -18,7 +18,7 @@ public final class LogRedactor {
     private static final Set<String> SECRET_KEYS = Set.of(
             "password", "newpassword", "oldpassword", "currentpassword", "confirmpassword", "temporarypassword",
             "token", "accesstoken", "refreshtoken", "idtoken", "emailtoken", "devicetoken", "credential",
-            "otp", "otpcode", "optcode", "setupcode", "secret");
+            "otp", "otpcode", "optcode", "setupcode", "secret", "otpauthuri");
 
     /** On auth and setup endpoints "code" is a one-time code; elsewhere it is a department or company code. */
     private static final Set<String> SECRET_KEYS_ON_AUTH = Set.of("code");
