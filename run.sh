@@ -1,6 +1,7 @@
 #!/bin/bash
 
-APP_NAME="bizweb-lms"
+APP_NAME="hrms"
+# The server keeps the jar's old file name (deploy_script.sh uploads to it).
 JAR_PATH="bizweb-lms-0.0.1-SNAPSHOT.jar"
 LOG_FILE="app.log"
 PID_FILE="app.pid"

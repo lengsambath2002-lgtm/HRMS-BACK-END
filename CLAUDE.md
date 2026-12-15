@@ -1,4 +1,4 @@
-# CO-HR (HRMS)
+# E-HRMS
 
 Project facts, commands and the rules every change must follow: `.team/PROJECT.md`. Read it first.
 

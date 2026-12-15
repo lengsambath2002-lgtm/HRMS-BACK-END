@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # Configuration
-LOCAL_JAR_PATH="build/libs/bizweb-lms-0.0.1-SNAPSHOT.jar"
+LOCAL_JAR_PATH="build/libs/hrms-0.0.1-SNAPSHOT.jar"
+# The file keeps its old name on the server, so this script still finds and stops the running app.
 REMOTE_HOST="${REMOTE_HOST:?Set REMOTE_HOST in the environment}"
 REMOTE_USER="was"
 REMOTE_PATH="/home/was/bizweb-hr-management/bizweb-lms-0.0.1-SNAPSHOT.jar"

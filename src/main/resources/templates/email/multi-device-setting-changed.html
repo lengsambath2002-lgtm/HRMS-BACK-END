@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>CO-HR - Multi-device setting updated</title>
+    <title>E-HRMS - Multi-device setting updated</title>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; background: #f5f5f5; }
         .container { max-width: 560px; margin: 24px auto; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); overflow: hidden; }
@@ -22,22 +22,22 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>CO-HR – Multi-device setting updated</h1>
+            <h1>E-HRMS – Multi-device setting updated</h1>
         </div>
         <div class="content">
             <p class="greeting">Dear <span th:text="${userFullName}">User</span>,</p>
             <p class="message">Your multi-device setting has been changed by admin to <strong th:text="${multiDevice}">OFF</strong>.</p>
             <div class="card">
-                <p class="message" th:if="${multiDevice == 'ON'}">You can now use CO-HR on multiple devices at the same time.</p>
-                <p class="message" th:if="${multiDevice == 'OFF'}">You can use CO-HR on one device only. Other device sessions have been cleaned up.</p>
+                <p class="message" th:if="${multiDevice == 'ON'}">You can now use E-HRMS on multiple devices at the same time.</p>
+                <p class="message" th:if="${multiDevice == 'OFF'}">You can use E-HRMS on one device only. Other device sessions have been cleaned up.</p>
             </div>
             <div class="cta-wrap">
-                <a th:href="${appUrl}" class="btn-cta" target="_blank">Open CO-HR</a>
+                <a th:href="${appUrl}" class="btn-cta" target="_blank">Open E-HRMS</a>
             </div>
             <p class="message" th:if="${appUrl}">Or open in browser / mobile app: <a th:href="${appUrl}" class="link-cta" th:text="${appUrl}" target="_blank">Link</a></p>
         </div>
         <div class="footer">
-            Best regards,<br/>CO-HR System
+            Best regards,<br/>E-HRMS System
         </div>
     </div>
 </body>

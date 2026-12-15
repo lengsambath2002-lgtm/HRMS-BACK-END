@@ -1,20 +1,20 @@
-# Project: CO-HR (HRMS)
+# Project: E-HRMS
 
 Every agent reads this file before starting a task.
 
 ## What it is
-CO-HR is a multi-company HR SaaS: attendance and check-in (QR or location), leave, overtime, approvals,
+E-HRMS is a multi-company HR SaaS: attendance and check-in (QR or location), leave, overtime, approvals,
 organization structure, policies, reminders. English and Khmer UI. Each company is a tenant with its own
 code (for example `KOSIGN-1001`); employees join with that code and HR approves them.
 
 ## Layout
 | Path | What |
 |---|---|
-| `D:\HRMS\HRMS_BACKEND` | Spring Boot 3.3, Java 17, Gradle, PostgreSQL. Package `com.kosign.bizweb_lms`. Own git repo. |
+| `D:\HRMS\HRMS_BACKEND` | Spring Boot 3.3, Java 17, Gradle, PostgreSQL. Package `com.lsb.hrms`. Own git repo. |
 | `D:\HRMS\HRMS_FRONTEND` | Next.js 14, React 18, TypeScript, Tailwind, HeroUI/Chakra. Own git repo. |
 | `D:\HRMS\.team` | Board for work that touches both apps. Each repo also has its own `.team` for repo-only work. |
 
-Backend layout, by feature under `com.kosign.bizweb_lms`: `attendance/`, `auth/`, `calendar/`, `checkin/`, `device/`,
+Backend layout, by feature under `com.lsb.hrms`: `attendance/`, `auth/`, `calendar/`, `checkin/`, `device/`,
 `employee/`, `leave/`, `notification/`, `org/`, `overtime/`, `platform/`, `policy/`, `salary/`, `schedule/`, `summary/`,
 each with `controller/`, `service/`, `repository/`, `model/`, `dto/`; shared code in `common/` (`config`, `security`,
 `exception`, `response`, `tenant` (company isolation), `storage`, `util`, `async`). Tests sit in the same package as

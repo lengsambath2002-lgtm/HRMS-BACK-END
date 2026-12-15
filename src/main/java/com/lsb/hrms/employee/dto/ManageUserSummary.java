@@ -1,0 +1,22 @@
+package com.lsb.hrms.employee.dto;
+
+import com.lsb.hrms.employee.model.User;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+
+@AllArgsConstructor
+@NoArgsConstructor
+@Data
+public class ManageUserSummary {
+
+    private Long userId;
+    private String userName;
+    private String loginId;
+    private List<ManagerDto> managers;
+    private String approverRemark;
+    private User referrerLoginId;
+    private String reffererRemark;
+}

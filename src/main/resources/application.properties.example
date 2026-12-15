@@ -1,4 +1,4 @@
-spring.application.name=bizweb-lms
+spring.application.name=hrms
 spring.main.allow-circular-references=true
 server.address=0.0.0.0
 server.port=8088
@@ -56,9 +56,14 @@ web.push.vapid.private.key=CHANGE_ME
 web.push.vapid.subject=CHANGE_ME
 
 # File Upload Limits
-spring.servlet.multipart.max-file-size      = -1
-spring.servlet.multipart.max-request-size   = -1
+# Spring refuses larger bodies before reading them (413). Never use -1 (unlimited) on a server.
+spring.servlet.multipart.max-file-size      = 10MB
+spring.servlet.multipart.max-request-size   = 50MB
 spring.http.multipart.enabled               = true
+# Checked again in code (POST /files/upload, salary import), so they hold even if the two lines above are
+# missing or unlimited. Bytes; defaults 10 MB per file, 50 MB per upload call.
+app.upload.max-file-bytes                   = 10485760
+app.upload.max-request-bytes                = 52428800
 
 # Firebase (push notifications): project hrms-6b075
 firebase.project-id=CHANGE_ME

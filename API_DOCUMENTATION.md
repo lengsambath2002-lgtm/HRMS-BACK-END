@@ -632,6 +632,41 @@ curl -X POST "http://your-domain.com/admin/user_management/sync" \
 
 ## Changelog
 
+### Unreleased (cleanup/audit-2026-12)
+- **Deploy the backend and frontend of this branch together**: endpoints listed below were removed, and the web app of this branch calls the new merged/batch endpoints (the mobile app is a WebView of the site; no native client calls them).
+- Merged and batch endpoints ("one call instead of many"; most old endpoints are kept, the removed ones are listed below). Full contracts and the removed-vs-kept list in `docs/api-merge-2026-12.md`:
+  - `GET /v1/me/badge-counts`: `{pendingSignups, lockedAccounts, pendingProfileChanges, pendingLeave, pendingOvertime}`. HR-only numbers are null for others; leave/overtime equal `total_count` of `/team/leave-requests` / `/team/overtime-requests` for the same range.
+  - `GET /v1/me/bootstrap`: `{session, user, access, branding, approvers, checkinToday, badges}`, each the payload of its own endpoint.
+  - `GET /v1/me/home?year&month&monthYear&from&to&penaltyFrom&penaltyTo`: `{summary, overtimeBalance, penalty, checkinToday, announcements, teamLeave}`.
+  - `GET /v1/calendar?from&to` (both inclusive): `{events, holidays, teamLeave}`.
+  - `GET /v1/rules?include=context` adds `context: {leaveTypes, leavePeriod, jobTypes, schedules, checkIn}`; without `include`, unchanged.
+  - In merged reads, a part the caller may not see (or that fails) is `null`; the call itself does not fail.
+  - Batch: `POST /v1/auth/approve-requests` (array of approve-request bodies), `POST /v1/auth/reset-locks` (array of user IDs). Both [HR] and return per-item `{id, ok, error, result?}`.
+  - `POST /files/upload` also takes several files in repeated `files` parts and returns `[{filename}, ...]`; a single `file` part works as before.
+  - `GET /admin/hourset/catalog`: `{hourSets, workTypes}`, the canonical work-hour read (replaces `getAllHourSet` + `AllWorkHOurs`, both removed).
+- Removed because the merged endpoints replace them: `GET /v1/auth/badge-counts` (→ `/v1/me/badge-counts`), `GET /v1/calendar/events?from&to` (→ `/v1/calendar`; event create/update/delete stay), `GET /admin/hourset/getAllHourSet` and all of `/admin/WorkHour_set/**` (`WorkHourSetController`, → `/admin/hourset/catalog`).
+- Security hardening: `POST /files/upload` allows only jpg, jpeg, png, gif, webp, svg, bmp, heic, heif, pdf, doc, docx, xls, xlsx, csv, txt (400), at most 10 MB per file and 50 MB per call (413; `app.upload.max-file-bytes` / `app.upload.max-request-bytes`), all files checked before any is stored; salary import has the same per-file limit. `GET /files/**` sends `nosniff`; SVG and non-image/PDF files download with a sandbox CSP. `POST /v1/auth/approve-request(s)` approves only pending requests (409 otherwise); duplicate IDs in a batch → `"Duplicate."`; unexpected batch errors are reported as `"Failed."`. `/v1/me/home` and `/v1/calendar` ranges are capped at 366 days (400). `User.codeExpiration` and `User.updatedBy` are no longer serialized.
+- Removed endpoints with no caller in the web app:
+  - Device approval: `POST /device/mob/register-device`, all of `/admin/device-management/**`; `pendingDevices` is no longer in `GET /v1/auth/badge-counts`; the `devices.manage` role permission is gone (roles saved with it keep working: it is dropped when a role is shown or saved; any other unknown permission is still a 400 on save).
+  - Old check-in: `POST /attendance/check_in_scan`, `/check_out_scan`, `/check_in_scan_ip`, `/check_out_scan_ip` (check-in uses `/v1/checkin/*`).
+  - `GET /overtime/overtime_types`, `/overtime/get/all/overtime/{departmentId}`, `/overtime/get/all/overtime/user_login/{year}`.
+  - `GET /leave/overall`, `/leave/work_shifts`, `/leave/get/leave/{leaveTypeId}`, `/leave/get/leave/login_user/{year}`, `/leave/get/all/leave/department/{departmentId}`, `/leave/get/all/leave/team/{departmentId}` (`/leave/get/all/leave/team/calendar` stays).
+  - `/admin/WorkHour_set/addHours`, `/updateWorkHourSet/{id}`, `/deleteWorkHOur/{id}`, `/getWorkHourById/{id}`.
+  - `/admin/user_management/userRoles/{loginId}/{orgId}`, `/organization`, `/assign-default-work-hour/{id}`, `/department/{id}`, `/insert_user` (approval uses `POST /v1/auth/approve-request`).
+  - `/admin/manage-user/getAllManager`, `/findAlluserManager`.
+  - `/admin/department/check`, `/count`, `/count/{orgId}`.
+  - `/admin/overtime_balance` (GET root), `GET /user/{loginId}`, `POST /initialize/{year}`, `PUT /user/{loginId}/job-type`, `POST /sync/user/{loginId}`, `GET /year/{year}`, `GET /user/{loginId}/year/{year}`.
+  - `GET /v1/calendar/events/{id}`, `GET /admin/employees/{id}`.
+  - `DELETE /v1/auth/approve/{userId}`, `GET /v1/auth/departments/{companyCode}`, and the long-form aliases (`/{appId}/{orgId}`, `/{orgId}`) of `auth/users`, `empl/account`, `auth/list-users`, `auth/admin/reset-password`, `auth/remove-request`, `auth/remove-auth`, `auth/lock-account`, `auth/reset-lock`.
+  - `GET /admin/attendances/all-attendance/total/current-date`, `GET /team/attendance/details`.
+  - Paged `GET /summary/announcements` and `GET /admin/announcements`, and `GET /admin/announcements/active` (the `/all` endpoints stay).
+  - `GET /admin/org/my-scope`, `/admin/org/unassigned`, `/admin/org/unit-types`; `GET /admin/profile-changes/pending-count`.
+  - `GET /admin/month-working-days`, `GET /admin/month-working-days/year/{y}/month/{m}`.
+  - `/organization/all`, `GET|PUT /organization/{id}`.
+  - `GET /notification/firebase/status`, `POST /notification/register`, `POST /notification/push`.
+  - `/admin/leave_balance/assign/leave_type/{id}`, `/get/all/leave_balance`, `/get/leave_balance_detail`, `/initialize/leave_type`.
+  - `GET /holidays/initialize`, `GET /public_holidays/get/all/public_holiday`, `GET /files/list`.
+
 ### Version 1.4.0 (2026-12-10)
 - Settings that used to be fixed in `application.properties` are now managed in the app:
   - **First-run setup** (public, only while no platform admin exists): `GET /v1/setup/status` → `{ setupRequired }`; `POST /v1/setup` with `setupCode` (printed in the server log at startup), `companyName`, `userId`, `flnm`, `eml`, `password`. Creates the platform's own company (active at once) and its first platform admin. 403 wrong code, 409 already set up. Replaces `app.platform.bootstrap-*`.

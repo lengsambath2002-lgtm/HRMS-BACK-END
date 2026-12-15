@@ -7,7 +7,7 @@ plugins {
 // Flyway newer than Spring Boot 3.3's 10.10, which has not been tested with PostgreSQL 17
 ext['flyway.version'] = '10.20.1'
 
-group = 'com.kosign'
+group = 'com.lsb'
 version = '0.0.1-SNAPSHOT'
 
 bootJar{
@@ -34,6 +34,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-web'
+    // cleans formatted board posts (only safe tags and attributes are kept)
+    implementation 'com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20240325.1'
 
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.0'

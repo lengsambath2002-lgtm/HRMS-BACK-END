@@ -146,7 +146,7 @@ Severity guide:
 - **Medium** — needs specific conditions or causes significant reliability problems (missing rate limit on login, info leak in errors, missing transaction).
 - **Low** — hardening and maintainability (missing headers, inconsistent structure, minor code smells).
 
-## This project (CO-HR)
+## This project (E-HRMS)
 
 Read `D:\HRMS\.team\PROJECT.md` first. Besides the checks above, treat these as High or Critical when broken:
 - **Company isolation:** a company/organization id taken from the URL or body instead of `common/tenant/CurrentCompany`; a repository query by id without `requireOwn` (must give 404 for another company's data); scheduled jobs using `getLoggedInUser()` instead of working per company. One company seeing another's data is Critical.
