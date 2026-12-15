@@ -92,6 +92,7 @@ public final class OvertimeResponses {
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
                         dto.setLoginId(e.getKey().getLoginId());
+                        dto.setFullName(e.getKey().getFullName() != null ? e.getKey().getFullName() : e.getKey().getName());
                         dto.setDateTime(overtimeRequest.getApprovedDate());
                         return dto;
                     })
@@ -102,6 +103,7 @@ public final class OvertimeResponses {
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
                         dto.setLoginId(e.getKey().getLoginId());
+                        dto.setFullName(e.getKey().getFullName() != null ? e.getKey().getFullName() : e.getKey().getName());
                         dto.setDateTime(overtimeRequest.getRejectedDate());
                         return dto;
                     })

@@ -112,6 +112,7 @@ public class LeaveResponses {
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
                         dto.setLoginId(e.getKey().getLoginId());
+                        dto.setFullName(e.getKey().getFullName() != null ? e.getKey().getFullName() : e.getKey().getName());
                         dto.setDateTime(managerIdToActionDate.getOrDefault(e.getKey().getId(), fallbackApproved));
                         return dto;
                     })
@@ -122,6 +123,7 @@ public class LeaveResponses {
                     .map(e -> {
                         ManagerApproveLineDTO dto = new ManagerApproveLineDTO();
                         dto.setLoginId(e.getKey().getLoginId());
+                        dto.setFullName(e.getKey().getFullName() != null ? e.getKey().getFullName() : e.getKey().getName());
                         dto.setDateTime(managerIdToActionDate.getOrDefault(e.getKey().getId(), fallbackRejected));
                         return dto;
                     })
