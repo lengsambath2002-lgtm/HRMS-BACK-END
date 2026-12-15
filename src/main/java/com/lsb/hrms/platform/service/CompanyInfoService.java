@@ -49,15 +49,14 @@ public class CompanyInfoService {
             o.setName(name);
         }
         if (body.containsKey("taxId")) {
-            String tax = text(body, "taxId");
-            if (tax == null) throw bad("Enter the company's tax ID (TIN).");
-            if (!TAX_ID.matcher(tax).matches()) {
+            String tax = text(body, "taxId"); // optional: empty clears it
+            if (tax != null && !TAX_ID.matcher(tax).matches()) {
                 throw bad("The tax ID can use letters, numbers, - and / (3 to 40 characters).");
             }
-            if (organizationRepository.existsByTaxIdIgnoreCaseAndIdNot(tax, o.getId())) {
+            if (tax != null && organizationRepository.existsByTaxIdIgnoreCaseAndIdNot(tax, o.getId())) {
                 throw new AuthException(HttpStatus.CONFLICT, "Another company already uses this tax ID.");
             }
-            o.setTaxId(tax.toUpperCase());
+            o.setTaxId(tax == null ? null : tax.toUpperCase());
         }
         if (body.containsKey("phone")) o.setContactPhone(phone(text(body, "phone"), "company phone"));
         if (body.containsKey("email")) o.setContactEmail(email(text(body, "email"), "company email"));

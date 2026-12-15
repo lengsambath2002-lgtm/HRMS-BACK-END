@@ -83,7 +83,9 @@ class CompanyInfoServiceTest {
     void emptyOptionalFieldsAreCleared() {
         mine.setContactPhone("012 345 678");
         mine.setSeal("data:image/png;base64,AAAA");
-        service.update(body("phone", "", "seal", ""));
+        mine.setTaxId("K001");
+        service.update(body("phone", "", "seal", "", "taxId", " "));
+        assertThat(mine.getTaxId()).isNull(); // tax ID is optional
         assertThat(mine.getContactPhone()).isNull();
         assertThat(mine.getSeal()).isNull();
     }
