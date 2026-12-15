@@ -93,6 +93,7 @@ public class EmployeeService {
         signupService.assertLoginIdAvailable(userId, company.getId());
         String fullName = required(text(body, "fullName"), "Full name");
         String email = email(text(body, "email"), true);
+        com.lsb.hrms.common.tenant.PlanLimits.assertRoomForOneMore(company, userRepository);
 
         User user = new User();
         user.setLoginId(userId);
@@ -151,6 +152,9 @@ public class EmployeeService {
                 .filter(u -> !u.getId().equals(user.getId()) && "Y".equalsIgnoreCase(nvl(u.getActiveStatus(), "Y")))
                 .noneMatch(u -> u.getRoles() != null && u.getRoles().contains(com.lsb.hrms.employee.model.Role.HR_ADMIN))) {
             throw new AuthException(HttpStatus.BAD_REQUEST, "This is the company's last HR admin. Make someone else HR admin first.");
+        }
+        if (active && "N".equalsIgnoreCase(user.getActiveStatus())) {
+            com.lsb.hrms.common.tenant.PlanLimits.assertRoomForOneMore(user.getOrganization(), userRepository);
         }
         user.setActiveStatus(active ? "Y" : "N");
         user.setUpdatedBy(hr);

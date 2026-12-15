@@ -18,6 +18,8 @@ public class Organization {
     public static final String STATUS_ACTIVE = "ACTIVE";
     public static final String STATUS_REJECTED = "REJECTED";
     public static final String STATUS_SUSPENDED = "SUSPENDED";
+    /** Closed by a platform admin: nobody can sign in; data is kept for the retention period, then anonymised. */
+    public static final String STATUS_CLOSED = "CLOSED";
 
     @Id
     @Column(nullable = false)
@@ -89,6 +91,26 @@ public class Organization {
     /** Work schedule (seting_hours id) given to new employees. Empty: the company's first schedule. */
     @Column(name = "default_hour_set_id")
     private Long defaultHourSetId;
+
+    /** Plan name (TRIAL, STARTER, STANDARD, ENTERPRISE). Null: an older company with no plan and no limit. */
+    @Column(name = "plan", length = 20)
+    private String plan;
+
+    /** Most active employees the plan allows. Null: no limit. */
+    @Column(name = "employee_limit")
+    private Integer employeeLimit;
+
+    /** Last day of the free trial (plan TRIAL). */
+    @Column(name = "trial_ends_at")
+    private java.time.LocalDate trialEndsAt;
+
+    /** When the company was closed; its people's personal data is anonymised after the retention period. */
+    @Column(name = "closed_at")
+    private LocalDateTime closedAt;
+
+    /** When the personal data of a closed company was anonymised. */
+    @Column(name = "data_deleted_at")
+    private LocalDateTime dataDeletedAt;
 
     @JsonIgnore
     public boolean isActive() {

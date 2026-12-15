@@ -68,7 +68,6 @@ public class SecurityConfiguration {
                                 "/v1/auth/register/check-id",
                                 "/v1/auth/register/send-code",
                                 "/v1/auth/register/verify-email",
-                                "/v1/empl/account/**",
                                 // Company sign-up and company-code lookup for employee sign-up
                                 "/v1/company/send-code",
                                 "/v1/company/register",

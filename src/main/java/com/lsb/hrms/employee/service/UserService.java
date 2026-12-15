@@ -404,6 +404,9 @@ public class UserService {
             }
             existingUser.setAvailableChecking(existingUser.getAvailableChecking());
             if (kosignUser.getActiveStatus().equalsIgnoreCase("Y")){
+                if ("N".equalsIgnoreCase(existingUser.getActiveStatus())) {
+                    com.lsb.hrms.common.tenant.PlanLimits.assertRoomForOneMore(existingUser.getOrganization(), userRepository);
+                }
                 existingUser.setActiveStatus("Y");
                 log.warn("User already exists with loginId: {}. Updating status to Y.", kosignUser.getUserId());
             }else {
@@ -417,6 +420,7 @@ public class UserService {
 
         Organization organization = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new RuntimeException("Organization not found: " + orgId));
+        com.lsb.hrms.common.tenant.PlanLimits.assertRoomForOneMore(organization, userRepository);
 
         Department department = departmentRepository.findFirstByDepartmentCodeAndOrganization_Id(kosignUser.getDvsn_CD(), orgId)
                 .orElseThrow(() -> new RuntimeException("Department not found for code: " + kosignUser.getDvsn_CD()));

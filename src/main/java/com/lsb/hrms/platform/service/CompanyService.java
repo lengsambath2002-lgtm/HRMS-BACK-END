@@ -86,6 +86,17 @@ public class CompanyService {
     private final CompanyRoleRepository roleRepository;
     private final SecureRandom random = new SecureRandom();
 
+    /** New companies start on a free trial of this many days, with this employee limit. */
+    @org.springframework.beans.factory.annotation.Value("${app.plan.trial-days:30}")
+    private int trialDays = 30;
+    @org.springframework.beans.factory.annotation.Value("${app.plan.trial-employee-limit:50}")
+    private int trialEmployeeLimit = 50;
+    /** A closed company's data is kept this many days (to export it or reopen), then personal data is anonymised. */
+    @org.springframework.beans.factory.annotation.Value("${app.company.retention-days:30}")
+    private int retentionDays = 30;
+
+    public static final List<String> PLANS = List.of("TRIAL", "STARTER", "STANDARD", "ENTERPRISE");
+
 
     // ------------------------------------------------------------ registration
 
@@ -223,6 +234,12 @@ public class CompanyService {
         company.setStatus(Organization.STATUS_ACTIVE);
         company.setApprovedAt(LocalDateTime.now());
         company.setRejectReason(null);
+        if (company.getPlan() == null) {
+            // the free trial starts when the company can start using E-HRMS
+            company.setPlan("TRIAL");
+            company.setTrialEndsAt(java.time.LocalDate.now().plusDays(trialDays));
+            company.setEmployeeLimit(trialEmployeeLimit);
+        }
         organizationRepository.save(company);
         activity.record(company.getId(), PlatformActivity.APPROVE, null, null, null);
         mailCompanyAdmins(company, "Your company is approved on E-HRMS",
@@ -388,22 +405,129 @@ public class CompanyService {
         return toCompanyView(company);
     }
 
+    /**
+     * Platform admin sets a company's plan: name, employee limit (null = no limit) and, for a trial, its
+     * last day. Recorded in the activity history with the old and new values.
+     */
+    @Transactional
+    public Map<String, Object> updatePlan(String orgId, Map<String, Object> body) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        String plan = nvl(text(body, "plan"), "").trim().toUpperCase();
+        if (!PLANS.contains(plan)) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Choose a plan: " + String.join(", ", PLANS) + ".");
+        }
+        Integer limit = null;
+        String rawLimit = text(body, "employeeLimit");
+        if (!isBlank(rawLimit)) {
+            try {
+                limit = Integer.valueOf(rawLimit.trim());
+            } catch (NumberFormatException e) {
+                throw new AuthException(HttpStatus.BAD_REQUEST, "The employee limit must be a whole number.");
+            }
+            if (limit < 1) throw new AuthException(HttpStatus.BAD_REQUEST, "The employee limit must be at least 1.");
+        }
+        java.time.LocalDate trialEnd = null;
+        if ("TRIAL".equals(plan)) {
+            String raw = text(body, "trialEndsAt");
+            if (isBlank(raw)) throw new AuthException(HttpStatus.BAD_REQUEST, "Give the last day of the trial.");
+            try {
+                trialEnd = java.time.LocalDate.parse(raw.trim().substring(0, Math.min(10, raw.trim().length())));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new AuthException(HttpStatus.BAD_REQUEST, "The trial end date is not valid.");
+            }
+        }
+        String before = planText(company);
+        company.setPlan(plan);
+        company.setEmployeeLimit(limit);
+        company.setTrialEndsAt(trialEnd);
+        organizationRepository.save(company);
+        String after = planText(company);
+        if (!before.equals(after)) {
+            activity.record(company.getId(), PlatformActivity.PLAN, null, trim(text(body, "reason")), "plan: " + before + " -> " + after);
+        }
+        return companyDetail(orgId);
+    }
+
+    private static String planText(Organization o) {
+        return nvl(o.getPlan(), "none")
+                + ", limit " + (o.getEmployeeLimit() == null ? "none" : o.getEmployeeLimit())
+                + (o.getTrialEndsAt() == null ? "" : ", trial until " + o.getTrialEndsAt());
+    }
+
+    /**
+     * Platform admin closes a company (for example when its contract ends): nobody can sign in any more. Its data
+     * is kept for app.company.retention-days so it can still be exported or the company reopened; after that
+     * the people's personal data is anonymised (CompanyDataRetention).
+     */
+    @Transactional
+    public Map<String, Object> closeCompany(String orgId, String reason) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (company.getId().equals(authCurrentUser.hrOrgId())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "You cannot close your own company.");
+        }
+        if (!company.isActive() && !Organization.STATUS_SUSPENDED.equals(company.getStatus())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only active or suspended companies can be closed.");
+        }
+        requireReason(reason);
+        company.setStatus(Organization.STATUS_CLOSED);
+        company.setClosedAt(LocalDateTime.now());
+        company.setRejectReason(trim(reason));
+        organizationRepository.save(company);
+        activity.record(company.getId(), PlatformActivity.CLOSE, null, reason, "data kept until " + deleteAfter(company));
+        mailCompanyAdmins(company, "Your E-HRMS account is closed",
+                "The E-HRMS account of " + company.getName() + " has been closed, and nobody can sign in any more.\n"
+                        + "Reason: " + reason.trim() + "\n\n"
+                        + "Your data is kept until " + deleteAfter(company) + ". Until then you can ask E-HRMS support for a copy "
+                        + "of it, or to reopen the account. After that date, the personal data of your employees is deleted.\n");
+        return toCompanyView(company);
+    }
+
+    /** Reopens a closed company while its data is still kept. */
+    @Transactional
+    public Map<String, Object> reopenCompany(String orgId) {
+        requirePlatformAdmin();
+        Organization company = findCompany(orgId);
+        if (!Organization.STATUS_CLOSED.equals(company.getStatus())) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "Only closed companies can be reopened.");
+        }
+        if (company.getDataDeletedAt() != null) {
+            throw new AuthException(HttpStatus.BAD_REQUEST, "This company's personal data has already been deleted, so it cannot be reopened.");
+        }
+        company.setStatus(Organization.STATUS_ACTIVE);
+        company.setClosedAt(null);
+        company.setRejectReason(null);
+        organizationRepository.save(company);
+        activity.record(company.getId(), PlatformActivity.REOPEN, null, null, null);
+        mailCompanyAdmins(company, "Your E-HRMS account is open again",
+                "The E-HRMS account of " + company.getName() + " is open again. You can sign in as before.\n");
+        return toCompanyView(company);
+    }
+
+    /** Day after which a closed company's personal data is anonymised. */
+    public java.time.LocalDate deleteAfter(Organization company) {
+        return company.getClosedAt() == null ? null : company.getClosedAt().toLocalDate().plusDays(retentionDays);
+    }
+
     /** Counts for the platform dashboard cards. */
     @Transactional(readOnly = true)
     public Map<String, Object> companyStats() {
         requirePlatformAdmin();
-        long active = 0, pending = 0, suspended = 0, rejected = 0;
+        long active = 0, pending = 0, suspended = 0, rejected = 0, closed = 0;
         for (Organization o : organizationRepository.findAll()) {
             if (o.isActive()) active++;
             else if (Organization.STATUS_PENDING.equals(o.getStatus())) pending++;
             else if (Organization.STATUS_SUSPENDED.equals(o.getStatus())) suspended++;
             else if (Organization.STATUS_REJECTED.equals(o.getStatus())) rejected++;
+            else if (Organization.STATUS_CLOSED.equals(o.getStatus())) closed++;
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("active", active);
         m.put("pending", pending);
         m.put("suspended", suspended);
         m.put("rejected", rejected);
+        m.put("closed", closed);
         m.put("employees", userRepository.count());
         // Platform overview: who signed in lately, and new sign-ups per week (last 12 weeks, oldest first)
         LocalDateTime now = LocalDateTime.now();
@@ -450,6 +574,11 @@ public class CompanyService {
         m.put("name", company.getName());
         m.put("code", company.getCode());
         m.put("status", company.isActive() ? Organization.STATUS_ACTIVE : company.getStatus());
+        // plan, so HR sees when a trial ends or the employee limit is near
+        m.put("plan", company.getPlan());
+        m.put("employeeLimit", company.getEmployeeLimit());
+        m.put("trialEndsAt", company.getTrialEndsAt());
+        m.put("activeEmployeeCount", userRepository.countActiveByOrganization(company.getId()));
         return m;
     }
 
@@ -524,6 +653,12 @@ public class CompanyService {
         m.put("createdAt", o.getCreatedAt());
         m.put("approvedAt", o.getApprovedAt());
         m.put("employeeCount", userRepository.countByOrganization_Id(o.getId()));
+        m.put("plan", o.getPlan());
+        m.put("employeeLimit", o.getEmployeeLimit());
+        m.put("trialEndsAt", o.getTrialEndsAt());
+        m.put("closedAt", o.getClosedAt());
+        m.put("deleteAfter", deleteAfter(o));
+        m.put("dataDeletedAt", o.getDataDeletedAt());
         List<Map<String, Object>> admins = new ArrayList<>();
         accountRepository.findByOrgId(o.getId()).stream()
                 .filter(a -> userRepository.findByLoginIdAndOrganization_Id(a.getUserId(), o.getId())

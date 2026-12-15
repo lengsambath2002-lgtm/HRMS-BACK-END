@@ -641,6 +641,9 @@ public class LocalAuthService {
             if (Organization.STATUS_SUSPENDED.equals(company.getStatus())) {
                 throw new AuthException(HttpStatus.FORBIDDEN, "E-HRMS access for your company is suspended. Contact support.");
             }
+            if (Organization.STATUS_CLOSED.equals(company.getStatus())) {
+                throw new AuthException(HttpStatus.FORBIDDEN, "Your company's E-HRMS account is closed. Contact support.");
+            }
             if (Organization.STATUS_REJECTED.equals(company.getStatus())) {
                 throw new AuthException(HttpStatus.FORBIDDEN, "Your company registration was not approved. Contact support.");
             }

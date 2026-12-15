@@ -22,6 +22,13 @@ public class PlatformActivity {
     public static final String RESET_PASSWORD = "RESET_PASSWORD";
     public static final String ADMIN_GRANT = "ADMIN_GRANT";
     public static final String ADMIN_REVOKE = "ADMIN_REVOKE";
+    public static final String PLAN = "PLAN";
+    public static final String CLOSE = "CLOSE";
+    public static final String REOPEN = "REOPEN";
+    /** A platform admin downloaded a copy of the company's data. */
+    public static final String EXPORT = "EXPORT";
+    /** Personal data of a closed company anonymised after the retention period (by the system). */
+    public static final String DATA_DELETED = "DATA_DELETED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

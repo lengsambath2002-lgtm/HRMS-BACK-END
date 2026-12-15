@@ -29,6 +29,7 @@ public class CompanyController {
     private final CompanyService companyService;
     private final SignupService signupService;
     private final PlatformActivityService platformActivityService;
+    private final com.lsb.hrms.platform.service.CompanyExportService companyExportService;
 
     // ------------------------------------------------------------ public sign-up
 
@@ -106,6 +107,35 @@ public class CompanyController {
     @PostMapping("/platform/companies/{id}/reactivate")
     public ResponseEntity<ApiResponse<Map<String, Object>>> reactivate(@PathVariable String id) {
         return ok("Company reactivated.", companyService.reactivateCompany(id));
+    }
+
+    @PutMapping("/platform/companies/{id}/plan")
+    @Operation(summary = "Set the plan: plan (TRIAL, STARTER, STANDARD, ENTERPRISE), employeeLimit (empty = none), trialEndsAt, reason")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> plan(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return ok("Plan updated.", companyService.updatePlan(id, body));
+    }
+
+    @PostMapping("/platform/companies/{id}/close")
+    @Operation(summary = "Close a company: nobody can sign in; data kept for the retention period, then anonymised")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> close(@PathVariable String id, @RequestBody(required = false) Map<String, String> body) {
+        return ok("Company closed.", companyService.closeCompany(id, body == null ? null : body.get("reason")));
+    }
+
+    @PostMapping("/platform/companies/{id}/reopen")
+    @Operation(summary = "Reopen a closed company while its data is still kept")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reopen(@PathVariable String id) {
+        return ok("Company reopened.", companyService.reopenCompany(id));
+    }
+
+    @GetMapping("/platform/companies/{id}/export")
+    @Operation(summary = "Download a copy of the company's data (ZIP of CSV files)")
+    public ResponseEntity<byte[]> export(@PathVariable String id) {
+        byte[] zip = companyExportService.export(id);
+        String name = "company-" + id.replaceAll("[^A-Za-z0-9_-]", "") + "-" + java.time.LocalDate.now() + ".zip";
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
+                .contentType(org.springframework.http.MediaType.parseMediaType("application/zip"))
+                .body(zip);
     }
 
     @GetMapping("/platform/activity")

@@ -13,3 +13,10 @@ app.auth.bootstrap-admin-password=CHANGE_ME
 
 # This machine: hradmin manages all companies
 app.platform.admin-ids=CHANGE_ME
+
+# Plans: new companies start on a free trial when approved
+app.plan.trial-days=30
+app.plan.trial-employee-limit=50
+# Closed companies: data kept this many days (export / reopen), then personal data is anonymised nightly
+app.company.retention-days=30
+app.company.retention-cron=0 15 4 * * ?

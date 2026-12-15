@@ -109,8 +109,17 @@ public class AccountAdminService {
 
     /** True when the ID can sign in (the old "is the account synchronized" check). */
     @Transactional
+    /**
+     * Signed in only: whether an ID can sign in. Answers for your own account, or for HR about their own
+     * company; anything else is false, so the endpoint cannot be used to find out which IDs exist.
+     */
     public boolean isActiveAccount(String loginId, String orgId) {
-        return localAuthService.resolve(loginId, orgId)
+        var me = authCurrentUser.currentPrincipal()
+                .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first."));
+        String myOrg = AuthText.org(me.getUSE_INTT_ID());
+        return localAuthService.resolve(loginId, myOrg)
+                .filter(a -> a.getOrgId().equals(myOrg))
+                .filter(a -> a.getUserId().equalsIgnoreCase(me.getUserId()) || authCurrentUser.isHrAdmin())
                 .filter(a -> AuthAccount.STATUS_APPROVED.equals(a.getRequestStatus()) && a.isEnabled())
                 .isPresent();
     }

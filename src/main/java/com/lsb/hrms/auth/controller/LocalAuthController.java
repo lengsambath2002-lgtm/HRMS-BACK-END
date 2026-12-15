@@ -152,7 +152,7 @@ public class LocalAuthController {
         return ok("OK", accountAdminService.accountDetail(userId, useInttId));
     }
 
-    /** Bare boolean: can this ID sign in? */
+    /** Bare boolean: can this ID sign in? Signed in: yourself, or HR about their own company. */
     @GetMapping("/empl/account/{userId}")
     @Operation(summary = "Whether the ID has an active account")
     public ResponseEntity<Boolean> isActiveAccount(@PathVariable String userId,
