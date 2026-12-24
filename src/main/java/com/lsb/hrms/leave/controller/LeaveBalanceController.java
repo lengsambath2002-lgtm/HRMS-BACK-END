@@ -1,6 +1,5 @@
 package com.lsb.hrms.leave.controller;
 
-import com.lsb.hrms.leave.dto.SubordinateLeaveBalance;
 import com.lsb.hrms.leave.dto.UpdateLeaveBalanceRequest;
 import com.lsb.hrms.employee.dto.UserUpdateInfoDTO;
 import com.lsb.hrms.common.response.ApiResponse;

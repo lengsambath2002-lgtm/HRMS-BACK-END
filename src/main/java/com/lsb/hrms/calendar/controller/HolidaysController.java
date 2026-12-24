@@ -54,13 +54,4 @@ public class HolidaysController {
         }
     }
 
-
-
-//    @GetMapping("/api/holidays")
-//    public List<HolidayDto> getHolidays(@RequestParam int year) {
-//        return holidayService.getPublicHolidays(year);
-//    }
-//
-
-
 }

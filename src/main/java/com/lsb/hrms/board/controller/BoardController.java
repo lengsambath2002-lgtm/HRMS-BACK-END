@@ -140,13 +140,6 @@ public class BoardController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> readAll() {
         return ok(board.readAll(), "All marked as read.");
     }
-
-    @GetMapping("/me/counts")
-    @Operation(summary = "My board numbers: { unread, toConfirm }")
-    public ResponseEntity<ApiResponse<Map<String, Long>>> myCounts() {
-        return ok(board.myCounts(), "OK");
-    }
-
     @PostMapping("/{id}/comments")
     @Operation(summary = "Comment on a post: { content }. Returns the post's comments.")
     public ResponseEntity<ApiResponse<Map<String, Object>>> comment(@PathVariable Long id, @RequestBody Map<String, Object> body) {

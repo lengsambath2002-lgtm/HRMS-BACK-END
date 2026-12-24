@@ -28,7 +28,7 @@ public class AttendanceController {
     private final AttendanceReportService attendanceReportService;
     private final HttpServletRequest request;
 
-    @GetMapping({"/AttendenceByUser_present", "/me/present"}) // the second is the new name; the first stays for old apps
+    @GetMapping("/me/present")
     @Operation(summary = "Get attendance by logged-in user", description = "Retrieves attendance records for the logged-in user within a date range with late and missed check-in counts. Optional filter: comma-separated values from LT15, 15TO60, GT60, MISS_IN, MISS_OUT, MISS_BOTH")
     public ResponseEntity<ApiResponse<UserAttendancePresentResponseDto>> getAllAttendenceByUserLogIn(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -53,34 +53,4 @@ public class AttendanceController {
         ), HttpStatus.OK);
     }
 
-//    @GetMapping("/attendance/{id}")
-//    @Operation(summary = "Get attendance by ID", description = "Retrieves a specific attendance record by its ID")
-//    public ResponseEntity<ApiResponse<AttendanceSummary>> getAttendanceById(@PathVariable("id") Long id) {
-//        AttendanceSummary attendanceSummary = attendanceService.getAttendanceById(id);
-//        return new ResponseEntity<>(new ApiResponse<>(
-//                true,
-//                HttpStatus.OK.value(),
-//                "Get Attendance by Id  successfully",
-//                attendanceSummary,
-//                LocalDateTime.now()
-//        ), HttpStatus.OK);
-//    }
-
-//    @GetMapping("/AttendenceByUser")
-//    @Operation(summary = "Get paginated attendance by user", description = "Retrieves paginated attendance records for the logged-in user within a date range")
-//    public ResponseEntity<ApiResponse<List<NewAttendanceSummary>>> getAllAttendenceByUser(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-//                                                                                               @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-//                                                                                               @RequestParam(defaultValue = "0") int page,
-//                                                                                               @RequestParam(defaultValue = "10") int size,
-//                                                                                               @RequestParam(defaultValue = "DESC") String sortDirection) {
-//        List<NewAttendanceSummary> attendanceSummary = attendanceReportService.getFirstAndLastScansByUsers(
-//                startDate, endDate, page, size, sortDirection);
-//        return new ResponseEntity<>(new ApiResponse<>(
-//                true,
-//                HttpStatus.OK.value(),
-//                "Get All Attendance  successfully",
-//                attendanceSummary,
-//                LocalDateTime.now()
-//        ), HttpStatus.OK);
-//    }
 }

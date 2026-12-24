@@ -19,10 +19,7 @@ import com.lsb.hrms.org.repository.DepartmentRepository;
 import com.lsb.hrms.org.repository.OrganizationRepository;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lsb.hrms.employee.dto.ManagerDto;
-import com.lsb.hrms.leave.dto.SubordinateLeaveBalance;
 import com.lsb.hrms.leave.dto.UpdateLeaveBalanceRequest;
 import com.lsb.hrms.employee.dto.UserUpdateInfoDTO;
 import com.lsb.hrms.common.exception.ForbiddenException;
@@ -48,7 +45,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PathVariable;
 
-import java.sql.Date;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -323,8 +319,6 @@ public class LeaveBalanceService {
         }
     }
 
-
-
     /**
      * Update leave balance for a user for a specific year
      * @param userId The ID of the user
@@ -383,7 +377,6 @@ public class LeaveBalanceService {
         // Return updated leave balance information
         return getLeaveBalancesByUser(userId);
     }
-
 
     public Map<String, Object> getLeaveBalancesByUser(Long userId) {
         User user = currentCompany.ownUser(userId);
@@ -525,85 +518,6 @@ public class LeaveBalanceService {
         return response;
     }
 
-
-    /**
-     * This return list of subordinates including their leave balance.
-     * There are 2 types of user that can view their subordinates: HR and Manager
-     * [{
-     *       "userId": 1,
-     *       "subordinateName": "박석환",
-     *       "position": "",
-     *       "leaveBalanceSummary": [
-     *         {
-     *           "leave_type_id": "ANNUAL_LEAVE",
-     *           "entitle": 18,
-     *           "taken": 0,
-     *           "available": 18
-     *         },
-     *         {
-     *           "leave_type_id": "MATERNITY_LEAVE",
-     *           "entitle": 90,
-     *           "taken": 0,
-     *           "available": 90
-     *         },
-     *         {
-     *           "leave_type_id": "SICK_LEAVE",
-     *           "entitle": 7,
-     *           "taken": 0,
-     *           "available": 7
-     *         },
-     *         {
-     *           "leave_type_id": "SPECIAL_LEAVE",
-     *           "entitle": 7,
-     *           "taken": 0,
-     *           "available": 7
-     *         },
-     *         {
-     *           "leave_type_id": "WORK_RELATED_LEAVE",
-     *           "entitle": 0,
-     *           "taken": 0,
-     *           "available": 0
-     *         }
-     *       ]
-     * @param page
-     * @param size
-     * @param sortDirection
-     * @return A list of Subordinates {@link SubordinateLeaveBalance}
-     */
-    public List<SubordinateLeaveBalance> getAllLeaveBalanceAndSubordinates(
-            LocalDate date,
-            int page,
-            int size,
-            String sortDirection,
-            String dvsn_CD
-    ){
-        // check user's role
-        User user = userService.getLoggedInUser();
-
-        //sort by user id
-        Sort.Direction direction = Sort.Direction.fromString(sortDirection.toUpperCase());
-        Pageable pageable        = PageRequest.of(page, size, Sort.by(direction, "user_id"));
-
-        List<Object[]> listObj = new ArrayList<>();
-
-        // Case HR: display all departments
-        if (user.getRoles().contains(Role.HR_ADMIN)){
-            listObj = leaveBalanceRepository.findAllLeaveBalanceDetail(dvsn_CD,user.getId(), date,
-                    currentCompany.id(), pageable);
-        }
-        // Case Manager, display only his/her department
-        else if(user.getRoles().contains(Role.MANAGER_ADMIN)){
-            listObj = leaveBalanceRepository.findAllLeaveBalanceDetail(
-                    user.getDepartment().getDepartmentCode(), user.getId(), date, currentCompany.id(), pageable);
-        }
-        // Days the company takes off annual leave for late / missed check-ins (only when its rules say "deduct")
-        int year = date == null ? DateUtils.getCurrentYear() : date.getYear();
-        Map<Long, Double> deductions = listObj.isEmpty() ? Map.of()
-                : attendancePenaltyService.deductionsByUser(currentCompany.id(),
-                        LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
-        return convertJsonString(listObj, deductions);
-    }
-
     /** Annual leave days the signed-in employee loses to late / missed check-ins in the balance's period. */
     private double ownAttendanceDeduction(List<LeaveBalance> balances, int year) {
         User me = userService.getLoggedInUser();
@@ -614,128 +528,6 @@ public class LeaveBalanceService {
         LocalDate from = annual != null && annual.getValidFrom() != null ? annual.getValidFrom() : LocalDate.of(year, 1, 1);
         LocalDate to = annual != null && annual.getValidUntil() != null ? annual.getValidUntil() : LocalDate.of(year, 12, 31);
         return attendancePenaltyService.deduction(me.getOrganization().getId(), me.getLoginId(), from, to);
-    }
-
-    private List<SubordinateLeaveBalance> convertJsonString(List<Object[]> objectList, Map<Long, Double> deductions){
-        return objectList.stream().map(obj -> {
-            SubordinateLeaveBalance subLeaveBalance = new SubordinateLeaveBalance();
-            subLeaveBalance.setUserId((Long) obj[0]);
-            subLeaveBalance.setSubordinateName(obj[1].toString());
-            subLeaveBalance.setInternalId(obj[2] != null ? obj[2].toString() : null);
-            subLeaveBalance.setPosition(obj[3].toString());
-
-            Date date = obj[4] == null ? null : (Date) obj[4];
-            LocalDate hiredDate = date == null? null : date.toLocalDate();
-            subLeaveBalance.setHiredDate(hiredDate);
-
-            // summary leave balance comes in the pair of key value
-            String summaryLeaveBalanceStr = (String) obj[5];
-            ObjectMapper objectMapper     = new ObjectMapper();
-            try {
-                List<Map<String, Object>> leaveBalances = objectMapper.readValue(
-                        summaryLeaveBalanceStr, new TypeReference<>() {});
-                
-                // Apply correct calculation logic for annual and special leave
-                // Special leave is deducted from annual leave first, then from special leave balance
-                Double annualLeaveEntitle = 0.0;
-                Double specialLeaveEntitle = 0.0;
-                Double annualLeaveTaken = 0.0;
-                Double specialLeaveTaken = 0.0;
-                
-                // Extract values from the leave balances
-                for (Map<String, Object> leaveBalance : leaveBalances) {
-                    String leaveTypeId = ((String) leaveBalance.get("leave_type_id")).toLowerCase();
-                    if ("annual_leave".equals(leaveTypeId)) {
-                        annualLeaveEntitle = getDoubleValue(leaveBalance.get("entitle"));
-                        annualLeaveTaken = getDoubleValue(leaveBalance.get("taken"));
-                    } else if ("special_leave".equals(leaveTypeId)) {
-                        specialLeaveEntitle = getDoubleValue(leaveBalance.get("entitle"));
-                        specialLeaveTaken = getDoubleValue(leaveBalance.get("taken"));
-                    }
-                }
-                
-                // Calculate remaining annual leave after deducting annual leaves taken
-                double remainingAnnualLeave = annualLeaveEntitle - annualLeaveTaken;
-                
-                // Deduct special leave from remaining annual leave first
-                Double specialLeaveDeductedFromAL = 0.0;
-                Double specialLeaveDeductedFromSpecial = 0.0;
-                
-                if (specialLeaveTaken > 0) {
-                    if (remainingAnnualLeave > 0) {
-                        // Deduct special leave from annual leave first
-                        if (specialLeaveTaken <= remainingAnnualLeave) {
-                            // All special leave can be deducted from annual leave
-                            specialLeaveDeductedFromAL = specialLeaveTaken;
-                            remainingAnnualLeave -= specialLeaveTaken;
-                        } else {
-                            // Part of special leave deducted from annual leave, rest from special leave
-                            specialLeaveDeductedFromAL = remainingAnnualLeave;
-                            specialLeaveDeductedFromSpecial = specialLeaveTaken - remainingAnnualLeave;
-                            remainingAnnualLeave = 0.0;
-                        }
-                    } else {
-                        // No remaining annual leave, deduct all from special leave
-                        specialLeaveDeductedFromSpecial = specialLeaveTaken;
-                    }
-                }
-                
-                // late / missed check-ins, when the company deducts them
-                double attendanceDeduction = deductions.getOrDefault(subLeaveBalance.getUserId(), 0.0);
-                remainingAnnualLeave -= attendanceDeduction;
-
-                // Calculate final available balances
-                Double finalAnnualLeaveAvailable = Math.max(0.0, remainingAnnualLeave);
-                Double finalSpecialLeaveAvailable = Math.max(0.0, specialLeaveEntitle - specialLeaveDeductedFromSpecial);
-                
-                // Update the leave balances with corrected values
-                for (Map<String, Object> leaveBalance : leaveBalances) {
-                    String leaveTypeId = ((String) leaveBalance.get("leave_type_id")).toLowerCase();
-                    
-                    if ("annual_leave".equals(leaveTypeId)) {
-                        leaveBalance.put("available", finalAnnualLeaveAvailable);
-                        // Annual leave taken includes both actual annual leaves and special leaves deducted from AL
-                        leaveBalance.put("taken", annualLeaveTaken + specialLeaveDeductedFromAL);
-                        leaveBalance.put("attendanceDeduction", attendanceDeduction);
-                    } else if ("special_leave".equals(leaveTypeId)) {
-                        leaveBalance.put("available", finalSpecialLeaveAvailable);
-                        // Special leave taken shows 0.0 when deducted from annual leave, only shows taken when deducted from special leave balance
-                        // The actual special leave taken is reflected in annual leave taken instead
-                        leaveBalance.put("taken", specialLeaveDeductedFromSpecial);
-                    }
-                    // Other leave types (sick, maternity, work_related) keep their original values
-                }
-                
-                subLeaveBalance.setLeaveBalanceSummary(leaveBalances);
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException(e);
-            }
-
-            return subLeaveBalance;
-        }).collect(Collectors.toList());
-    }
-    
-    /**
-     * Helper method to safely convert Object to Double
-     */
-    private Double getDoubleValue(Object value) {
-        if (value == null) {
-            return 0.0;
-        }
-        if (value instanceof Double) {
-            return (Double) value;
-        }
-        if (value instanceof Number) {
-            return ((Number) value).doubleValue();
-        }
-        if (value instanceof String) {
-            try {
-                return Double.parseDouble((String) value);
-            } catch (NumberFormatException e) {
-                return 0.0;
-            }
-        }
-        return 0.0;
     }
 
     /**
@@ -763,10 +555,8 @@ public class LeaveBalanceService {
         // Update attendance exceptions
         updateAttendanceExceptions(user, updateDTO.getAttendanceExceptions());
 
-
         // Save user changes
         userRepository.save(user);
-
 
         // Return the updated user information
         return getUpdatedUserData(userId);

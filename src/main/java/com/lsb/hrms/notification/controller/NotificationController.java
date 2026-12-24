@@ -1,7 +1,6 @@
 package com.lsb.hrms.notification.controller;
 
 import com.lsb.hrms.notification.dto.NotificationRequest;
-import com.lsb.hrms.notification.dto.WebPushNotificationRequest;
 import com.lsb.hrms.notification.dto.WebPushSubscriptionRequest;
 import com.lsb.hrms.common.response.ApiResponse;
 import com.lsb.hrms.notification.service.NotificationService;
@@ -93,11 +92,5 @@ public class NotificationController {
     @Operation(summary = "Unsubscribe from web push", description = "Unregisters a web push subscription")
     public ResponseEntity<?> unsubscribeWebPush(@RequestParam String endpoint) {
         return ResponseEntity.ok(notificationService.unregisterWebPushSubscription(endpoint));
-    }
-
-    @PostMapping("/web-push/send")
-    @Operation(summary = "Send web push notification", description = "Sends a web push notification to specified users or all subscribed users")
-    public ResponseEntity<?> sendWebPushNotification(@RequestBody WebPushNotificationRequest request) {
-        return ResponseEntity.ok(notificationService.sendWebPushNotificationFromRequest(request));
     }
 }

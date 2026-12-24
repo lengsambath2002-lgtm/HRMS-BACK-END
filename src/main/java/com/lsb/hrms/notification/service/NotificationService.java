@@ -5,6 +5,7 @@ import com.lsb.hrms.leave.service.LeaveQueryService;
 import com.lsb.hrms.device.repository.DeviceManagementRepository;
 import com.lsb.hrms.employee.model.User;
 import com.lsb.hrms.leave.repository.LeaveRepository;
+import com.lsb.hrms.notification.dto.NotificationDetailDto;
 import com.lsb.hrms.notification.dto.NotificationListResponseDto;
 import com.lsb.hrms.notification.dto.NotificationReceiverResponseDto;
 import com.lsb.hrms.notification.dto.NotificationRequest;
@@ -24,6 +25,7 @@ import com.lsb.hrms.overtime.repository.OverTimeRequestRepository;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.*;
 import com.lsb.hrms.common.exception.InternalServerErrorException;
+import com.lsb.hrms.common.exception.NotFoundExceptionClass;
 
 import com.lsb.hrms.notification.model.WebPushSubscription;
 import com.lsb.hrms.overtime.model.Overtime;
@@ -449,11 +451,18 @@ public class NotificationService {
                 .build();
     }
 
-    /** Only a notification sent by an employee of the signed-in user's company (otherwise null, as "not found"). */
-    public UserNotification getNotificationById(Long notificationId) {
+    /**
+     * One notification, for its sender or one of its receivers only; anyone else gets "not found", as if
+     * it did not exist. The reply names the sender but does not carry their employee record.
+     */
+    public NotificationDetailDto getNotificationById(Long notificationId) {
+        Long me = userService.getLoggedInUser().getId();
         return userNotificationRepository.findById(notificationId)
                 .filter(n -> currentCompany.owns(n.getSender()))
-                .orElse(null);
+                .filter(n -> (n.getSender() != null && me.equals(n.getSender().getId()))
+                        || !userNotificationReceiverRepository.getAllByNotificationId_AndReceiver(notificationId, me).isEmpty())
+                .map(NotificationDetailDto::of)
+                .orElseThrow(() -> new NotFoundExceptionClass("Notification not found"));
     }
 
     // saved notification
@@ -792,34 +801,6 @@ public class NotificationService {
             return true;
         } catch (com.lsb.hrms.common.exception.AuthException e) {
             return false;
-        }
-    }
-
-    /**
-     * Web push requested over HTTP: only employees of the signed-in user's company. Without user IDs,
-     * it goes to every subscribed employee of that company (never to other companies).
-     */
-    public ApiResponse<?> sendWebPushNotificationFromRequest(WebPushNotificationRequest request) {
-        try {
-            if (request.getUserIds() != null && !request.getUserIds().isEmpty()) {
-                java.util.Set<Long> own = currentCompany.ownUsers().stream()
-                        .map(User::getId).collect(Collectors.toSet());
-                List<Long> ownIds = request.getUserIds().stream().filter(own::contains).distinct().toList();
-                if (!ownIds.isEmpty()) {
-                    webPushService.sendNotificationToUsers(ownIds, request);
-                }
-            } else {
-                webPushService.sendNotificationToOrganization(currentCompany.id(), request);
-            }
-            return new ApiResponse<>(
-                    true,
-                    HttpStatus.OK.value(),
-                    "Web push notification sent successfully.",
-                    null,
-                    LocalDateTime.now()
-            );
-        } catch (Exception e) {
-            throw new InternalServerErrorException("Failed to send web push notification: " + e.getMessage());
         }
     }
 

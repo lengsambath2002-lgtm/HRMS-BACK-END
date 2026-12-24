@@ -257,8 +257,24 @@ public class LeaveQueryService {
     public LeaveResponseDTO getLeaveById(Long leave_id) throws Exception {
 
         Leave leave = leaveRules.ownLeave(leave_id);
+        if (!canView(userService.getLoggedInUser(), leave.getUser(), leave.getApprover(),
+                leave.getManagerApprovals() == null ? null : leave.getManagerApprovals().keySet())) {
+            throw new NotFoundExceptionClass("Leave id not found");
+        }
         return leaveResponses.convertToResponseDTO(leave);
 
+    }
+
+    /**
+     * Who may open one request: the person who asked, one of its approvers (delegates are already in
+     * that list), or an HR admin. Anyone else in the company gets "not found", as if it did not exist.
+     */
+    private static boolean canView(User viewer, User owner, Collection<User> approvers, Collection<User> decidedBy) {
+        if (owner != null && owner.getId().equals(viewer.getId())) return true;
+        if (viewer.getRoles() != null && viewer.getRoles().contains(Role.HR_ADMIN)) return true;
+        java.util.function.Predicate<Collection<User>> has = list -> list != null
+                && list.stream().anyMatch(u -> u.getId().equals(viewer.getId()));
+        return has.test(approvers) || has.test(decidedBy);
     }
 
     /**

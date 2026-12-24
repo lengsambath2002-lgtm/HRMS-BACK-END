@@ -384,16 +384,17 @@ public class LocalAuthService {
         applyNewPassword(account, newPassword);
     }
 
-    /** Password change by a signed-in employee (header menu). Needs a verified code first. */
+    /**
+     * Password change by a signed-in employee (header menu). Needs a verified code first. The account is
+     * the signed-in one: its ID and company come from the session, never from the request (login IDs
+     * repeat across companies).
+     */
     @Transactional
-    public void changeOwnPassword(String loginId, String orgId, String newPassword) {
-        Auth principal = authCurrentUser.currentPrincipal()
+    public void changeOwnPassword(String newPassword) {
+        authCurrentUser.currentPrincipal()
                 .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "Sign in first."));
-        AuthAccount account = resolve(loginId, orgId)
+        AuthAccount account = authCurrentUser.currentAccount()
                 .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Account not found."));
-        if (!account.getUserId().equals(principal.getUserId())) {
-            throw new AuthException(HttpStatus.FORBIDDEN, "You can only change your own password.");
-        }
         applyNewPassword(account, newPassword);
     }
 

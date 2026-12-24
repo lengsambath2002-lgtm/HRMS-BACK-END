@@ -61,7 +61,6 @@ public class UserManagementController {
         return ResponseEntity.ok("User sync completed. " + created + " new login account(s) created.");
     }
 
-
     @GetMapping("/get/all/user/role/{role}")
     @Operation(summary = "Get users by role", description = "Retrieves all users with a specific role")
     public ResponseEntity<ApiResponse<List<UserDto>>>getAllUserRole(@PathVariable("role") Role role){
@@ -125,7 +124,6 @@ public class UserManagementController {
         }
     }
 
-
     @PutMapping("/update/user/{loginIds}/role/{role}")
     @Operation(summary = "Update user role", description = "Updates the role(s) for a specific user")
     public ResponseEntity<ApiResponse<List<UserDto>>>updateRole(@PathVariable List<String> loginIds, @PathVariable Set<Role> role){
@@ -166,27 +164,7 @@ public class UserManagementController {
         }
     }
 
-//    @PutMapping("/assign-manger/{userId}")
-//    public ResponseEntity<ApiResponse<User>> assignManagerToUser(@PathVariable("userId") Long userId,@RequestBody List<Long> managerIds) {
-//        try {
-//            User updatedUser = userService.assignManagers(userId, managerIds);
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    true,
-//                    "Manager assigned to users successfully",
-//                    updatedUser,
-//                    LocalDateTime.now()
-//            ), HttpStatus.OK);
-//        } catch (Exception e) {
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    false,
-//                    "Fail to assigned Manager to users : " + e.getMessage(),
-//                    null,
-//                    LocalDateTime.now()
-//            ), HttpStatus.INTERNAL_SERVER_ERROR);
-//        }
-//    }
-
-    @GetMapping({"/getAllContract", "/contracts"}) // the second is the new name; the first stays for old apps
+    @GetMapping("/contracts")
     @Operation(summary = "Get all contracts", description = "Retrieves all contracts in the system")
     public ResponseEntity<ApiResponse<List<Contract>>> getAllContracts() {
         roleService.requireAnyPermission("employees.manage", "users.manage");

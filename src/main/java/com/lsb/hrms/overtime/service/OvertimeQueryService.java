@@ -246,9 +246,24 @@ public class OvertimeQueryService {
         Overtime overtimeRequest = overTimeRequestRepository.findById(overTimeRequestId)
                 .orElseThrow(() -> new NotFoundExceptionClass("Overtime id not found"));
         // Requests of other companies look like they do not exist
-        if (!currentCompany.owns(overtimeRequest.getUser())) {
+        if (!currentCompany.owns(overtimeRequest.getUser())
+                || !canView(userService.getLoggedInUser(), overtimeRequest.getUser(), overtimeRequest.getApprover(),
+                        overtimeRequest.getManagerApprovals() == null ? null
+                                : overtimeRequest.getManagerApprovals().keySet())) {
             throw new NotFoundExceptionClass("Overtime id not found");
         }
         return OvertimeResponses.convertToResponseDTO(overtimeRequest);
+    }
+
+    /**
+     * Who may open one request: the person who asked, one of its approvers (delegates are already in
+     * that list), or an HR admin. Anyone else in the company gets "not found", as if it did not exist.
+     */
+    private static boolean canView(User viewer, User owner, Collection<User> approvers, Collection<User> decidedBy) {
+        if (owner != null && owner.getId().equals(viewer.getId())) return true;
+        if (viewer.getRoles() != null && viewer.getRoles().contains(Role.HR_ADMIN)) return true;
+        java.util.function.Predicate<Collection<User>> has = list -> list != null
+                && list.stream().anyMatch(u -> u.getId().equals(viewer.getId()));
+        return has.test(approvers) || has.test(decidedBy);
     }
 }

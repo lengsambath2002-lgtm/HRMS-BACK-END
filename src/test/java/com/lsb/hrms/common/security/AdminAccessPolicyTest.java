@@ -57,8 +57,6 @@ class AdminAccessPolicyTest {
     @Test
     void employeesKeepTheirOldAccess() {
         Set<Role> user = Set.of(Role.USER);
-        assertNull(deny("/api/admin/announcements", "GET", user, null));
-        assertNotNull(deny("/api/admin/announcements", "POST", user, null));
         assertNotNull(deny("/api/admin/leave_balance/x", "GET", user, Set.of("leave.policy")));
         assertNotNull(deny("/api/team/leave-requests", "GET", user, CEO_DEFAULT));
         assertNull(deny("/api/admin/org/units", "GET", user, null)); // the org module checks itself

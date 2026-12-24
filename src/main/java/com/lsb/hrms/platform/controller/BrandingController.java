@@ -46,13 +46,6 @@ public class BrandingController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> updateInfo(@RequestBody Map<String, Object> body) {
         return ok("Company information saved.", companyInfoService.update(body));
     }
-
-    @GetMapping("/v1/company/hr-contact")
-    @Operation(summary = "The HR contact of my company (any signed-in employee)")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> hrContact() {
-        return ok("OK", companyInfoService.hrContact());
-    }
-
     @GetMapping("/v1/company/branding")
     @Operation(summary = "Name, code, logo and colour of my company (any signed-in employee)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> get() {

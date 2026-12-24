@@ -77,20 +77,6 @@ public class CompanyInfoService {
         return view(o);
     }
 
-    /** The HR contact of the signed-in user's company, for the "Contact HR" help (any employee). */
-    @Transactional(readOnly = true)
-    public Map<String, Object> hrContact() {
-        Organization o = organizationRepository.findById(currentCompany.id())
-                .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "Company not found."));
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("company", o.getName());
-        m.put("name", o.getHrContactName());
-        m.put("title", o.getHrContactTitle());
-        m.put("phone", o.getHrContactPhone());
-        m.put("email", o.getHrContactEmail());
-        return m;
-    }
-
     private Organization myCompany() {
         String orgId = roleService.requirePermission("settings.manage").getOrganization().getId();
         return organizationRepository.findById(orgId)

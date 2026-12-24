@@ -165,7 +165,8 @@ public class LocalAuthController {
     @PutMapping("/auth/new-password")
     @Operation(summary = "Change own password after verifying an emailed code")
     public ResponseEntity<ApiResponse<Void>> newPassword(@RequestBody Map<String, String> body) {
-        authService.changeOwnPassword(body.get("userId"), body.get("useInttId"), body.get("newPassword"));
+        // the account is the signed-in one; any userId / useInttId in the body is ignored
+        authService.changeOwnPassword(body.get("newPassword"));
         return ok("Password updated successfully.", null);
     }
 
@@ -176,13 +177,6 @@ public class LocalAuthController {
         String token = header != null && header.startsWith("Bearer ") ? header.substring(7) : null;
         return ok("OK", authService.currentSession(token));
     }
-
-    /** Kept for the sign-in page, which posts the session after login. Nothing to store server-side. */
-    @PostMapping("/session")
-    public ResponseEntity<ApiResponse<Void>> saveSession() {
-        return ok("OK", null);
-    }
-
     // ------------------------------------------------------------- HR admin
 
     // HR actions always apply to the signed-in HR admin's own company.

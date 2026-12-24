@@ -26,7 +26,6 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 
-
 @RestController
 @RequestMapping("/overtime")
 @RequiredArgsConstructor
@@ -104,58 +103,5 @@ public class OverTimeRequestController {
                 LocalDateTime.now()
         ), HttpStatus.OK);
     }
-
-//    @PutMapping("/overTimeRequest/{overtimeRequestId}")
-//    public ResponseEntity<ApiResponse<OverTimeResponseDto>>updateOverTimeRequest(@PathVariable("overtimeRequestId") Long overtimeRequestId, @RequestBody OverTimeRequestDTO requestDTO){
-//        try {
-//            OverTimeResponseDto updateOverTime =  overTimeRequestService.updateOverTimeUserLogIn(overtimeRequestId,requestDTO);
-//
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    true,
-//                    HttpStatus.OK.value(),
-//                    "Update OverTime  by user login successfully",
-//                    updateOverTime,
-//                    LocalDateTime.now()
-//            ), HttpStatus.OK);
-//        } catch (Exception e) {
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    false,
-//                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-//                    "Fail to update OverTime  by user login: " + e.getMessage(),
-//                    null,
-//                    LocalDateTime.now()
-//            ), HttpStatus.INTERNAL_SERVER_ERROR);
-//        }
-//    }
-
-
-
-
-
-//    @PutMapping("/update_overtime/status/{overtime_ids}")
-//    public ResponseEntity<ApiResponse<Boolean>> updateOvertimeStatus(
-//            @PathVariable("overtime_ids") Long[] overtimeIds,
-//            @RequestParam(name = "overtimeStatus", defaultValue = "REJECTED") String status
-//    ){
-//        try {
-//            boolean isApproved = overtimeApprovalService.updateOvertimeStatus(overtimeIds, status);
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    true,
-//                    HttpStatus.OK.value(),
-//                    "✅ Update Overtime Status to "+isApproved+" successfully",
-//                    true,
-//                    LocalDateTime.now()
-//            ), HttpStatus.OK);
-//        } catch (Exception e) {
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    false,
-//                HttpStatus.INTERNAL_SERVER_ERROR.value(),
-//                    "❌ Update fail: " + e.getMessage(),
-//                    false,
-//                    LocalDateTime.now()
-//            ), HttpStatus.INTERNAL_SERVER_ERROR);
-//        }
-//    }
-
 
 }

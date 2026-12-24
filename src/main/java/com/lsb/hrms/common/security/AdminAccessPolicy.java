@@ -13,7 +13,6 @@ import java.util.function.Supplier;
  *
  * <ul>
  *   <li>{@code /api/admin/org/**}: the organization module checks permission and scope itself.</li>
- *   <li>{@code GET /api/admin/announcements}: everyone signed in.</li>
  *   <li>other {@code /api/admin/<area>/**}: HR admins, or a company role with the area's permission
  *       ({@link #ADMIN_AREAS}); areas not listed are for HR admins only. Changing roles needs
  *       {@code roles.manage}.</li>
@@ -33,14 +32,12 @@ public final class AdminAccessPolicy {
             Map.entry("overtime_balance", "overtime.policy"),
             Map.entry("month-working-days", "overtime.policy"),
             Map.entry("hourset", "attendance.policy"),
-            Map.entry("WorkHour", "attendance.policy"),
             Map.entry("attendances", "attendance.manage"),
             Map.entry("overtime", "overtime.manage"),
             Map.entry("employees", "employees.manage"),
             Map.entry("department", "departments.manage"),
             Map.entry("user_management", "users.manage"),
-            Map.entry("manage-user", "users.manage"),
-            Map.entry("announcements", "board.manage"));
+            Map.entry("manage-user", "users.manage"));
 
     /** First path segment after /api/team/ → permission a manager or CEO needs. */
     static final Map<String, String> TEAM_AREAS = Map.of(
@@ -64,7 +61,6 @@ public final class AdminAccessPolicy {
             String rest = uri.length() > "/api/admin/".length() ? uri.substring("/api/admin/".length()) : "";
             String area = firstSegment(rest);
             if (area.equals("org")) return null;
-            if (area.equals("announcements") && "GET".equalsIgnoreCase(method)) return null;
             if (hr) return null;
             // Changing someone's role is role management, whatever the area.
             String needed = rest.contains("/role/") || rest.endsWith("/role") ? "roles.manage" : ADMIN_AREAS.get(area);

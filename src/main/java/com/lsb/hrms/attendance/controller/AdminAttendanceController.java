@@ -25,36 +25,6 @@ public class AdminAttendanceController {
 
     private final AttendanceReportService attendanceReportService;
 
-//    @GetMapping("/department/{department_id}")
-//    @Operation(summary = "Get attendance by department", description = "Retrieves paginated list of attendance records for a specific department within a date range")
-//    public ResponseEntity<ApiResponse<AttendanceListResponseDto>> getAttendanceByDepartment(
-//            @PathVariable("department_id") long departmentId,
-//            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-//            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
-//            @RequestParam(defaultValue = "0") int page,
-//            @RequestParam int size,
-//            @RequestParam(defaultValue = "DESC") String sortDirection) {
-//
-//        try {
-//            AttendanceListResponseDto attendanceListResponseDto = attendanceService.listAttendanceByDepartment(departmentId, startDate, endDate, page, size, sortDirection);
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    true,
-//                    HttpStatus.OK.value(),
-//                    "Get Attendance by department id  successfully",
-//                    attendanceListResponseDto,
-//                    LocalDateTime.now()
-//            ), HttpStatus.OK);
-//        } catch (Exception e) {
-//            return new ResponseEntity<>(new ApiResponse<>(
-//                    false,
-//                    HttpStatus.INTERNAL_SERVER_ERROR.value(),
-//                    "Failed to get et Attendance by department id: " + e.getMessage(),
-//                    null,
-//                    LocalDateTime.now()
-//            ), HttpStatus.INTERNAL_SERVER_ERROR);
-//        }
-//    }
-
     @PutMapping("/{attendance_id}")
     @Operation(summary = "Update attendance", description = "Updates attendance record settings including work hours for a specific attendance ID")
     public ResponseEntity<ApiResponse<Attendance>> updateAttendance(
@@ -71,6 +41,5 @@ public class AdminAttendanceController {
                 LocalDateTime.now()
         ), HttpStatus.OK);
     }
-
 
 }
